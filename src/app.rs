@@ -6589,6 +6589,26 @@ mod tests {
     }
 
     #[test]
+    fn pending_goto_menu_beats_stale_status() {
+        // real sessions always carry an old status message; it must not
+        // swallow the goto menu while the capture is waiting
+        let mut app = App::new(vec![]);
+        app.status = Some(("saved".into(), false));
+        app.handle_command(Command::GotoPrefix);
+        use ratatui::backend::TestBackend;
+        let mut term = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| crate::render::draw(f, &app)).unwrap();
+        let buf = term.backend().buffer();
+        let echo: String = (0..80)
+            .map(|x| buf[(x, 23)].symbol().chars().next().unwrap_or(' '))
+            .collect();
+        assert!(
+            echo.contains("lazygit"),
+            "pending menu outranks the stale status: {echo:?}"
+        );
+    }
+
+    #[test]
     fn replace_a_arms_with_count_then_applies() {
         use ropey::Rope;
         let mut app = App::new(vec![]);
