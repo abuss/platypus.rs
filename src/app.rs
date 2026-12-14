@@ -2883,23 +2883,27 @@ impl App {
         !next.is_alphanumeric() && next != '_'
     }
 
+    /// Lines covered by the active selection, or the caret's line when there
+    /// is none. Shared by Indent/Outdent so the pair stays symmetric.
+    fn affected_lines(&self) -> (usize, usize) {
+        let doc = &self.docs[self.active];
+        let len = doc.rope.len_chars();
+        if let Some((a, b)) = doc.selection() {
+            let last = if b > a && b > 0 && b <= len && doc.rope.char(b - 1) == '\n' {
+                doc.rope.char_to_line(b - 1)
+            } else {
+                doc.rope.char_to_line(b.min(len))
+            };
+            (doc.rope.char_to_line(a), last)
+        } else {
+            let line = doc.rope.char_to_line(doc.cursor.min(len));
+            (line, line)
+        }
+    }
+
     fn outdent(&mut self) {
         let indent_width = self.config.editor.indent_width as usize;
-        let (first_line, last_line) = {
-            let doc = &self.docs[self.active];
-            let len = doc.rope.len_chars();
-            if let Some((a, b)) = doc.selection() {
-                let last = if b > a && b > 0 && b <= len && doc.rope.char(b - 1) == '\n' {
-                    doc.rope.char_to_line(b - 1)
-                } else {
-                    doc.rope.char_to_line(b.min(len))
-                };
-                (doc.rope.char_to_line(a), last)
-            } else {
-                let line = doc.rope.char_to_line(doc.cursor.min(len));
-                (line, line)
-            }
-        };
+        let (first_line, last_line) = self.affected_lines();
 
         let doc = &mut self.docs[self.active];
         let mut edits = Vec::new();
@@ -3107,6 +3111,22 @@ impl App {
                 self.edit_with_selection(&text, 1 + indent.chars().count());
             }
             Indent => {
+                // Tab with an active selection indents every covered line,
+                // mirroring Outdent (selection = indent intent, so the
+                // smart-Tab completion gate never fires here either).
+                if self.doc().selection().is_some() {
+                    let spaces = self.config.editor.indent_width as usize;
+                    let (first, last) = self.affected_lines();
+                    let doc = &mut self.docs[self.active];
+                    let edits: Vec<(usize, usize, String)> = (first..=last)
+                        .map(|l| {
+                            let start = doc.rope.line_to_char(l);
+                            (start, start, " ".repeat(spaces))
+                        })
+                        .collect();
+                    doc.apply_text_edits(edits);
+                    return;
+                }
                 // Smart-Tab: complete at identifier word end, otherwise insert indent.
                 let should_complete = {
                     let doc = &self.docs[self.active];
@@ -8289,6 +8309,24 @@ mod tests {
         assert_eq!(app.doc().rope.to_string(), "a\nb\n");
         app.doc_mut().undo();
         assert_eq!(app.doc().rope.to_string(), "  a\n  b\n");
+    }
+
+    #[test]
+    fn tab_with_selection_indents_lines_not_replaces_text() {
+        let cfg = crate::config::from_str("[editor]\nindent_width = 4\n").unwrap();
+        let mut app = App::new_with_config(vec![], cfg);
+        app.doc_mut().rope = ropey::Rope::from_str("a\nb\n");
+        app.doc_mut().selections = vec![crate::document::Selection { anchor: 0, head: 4 }];
+        app.doc_mut().cursor = 4;
+        app.handle_command(Command::Indent);
+        assert_eq!(
+            app.doc().rope.to_string(),
+            "    a\n    b\n",
+            "Tab with a selection must indent every covered line, never eat the text"
+        );
+        // one undo batch, same contract as outdent
+        app.doc_mut().undo();
+        assert_eq!(app.doc().rope.to_string(), "a\nb\n");
     }
 
     #[test]
