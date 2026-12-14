@@ -1999,12 +1999,16 @@ impl App {
             .map(|m| m.items.len())
             .unwrap_or(0);
         match key.code {
-            KeyCode::Tab | KeyCode::Down => {
+            KeyCode::Tab | KeyCode::Down
+                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
                 if let Some(ref mut menu) = self.code_actions {
                     menu.sel = (menu.sel + 1) % n;
                 }
             }
-            KeyCode::BackTab | KeyCode::Up => {
+            KeyCode::BackTab
+            | KeyCode::Up
+            | KeyCode::Tab
+                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
                 if let Some(ref mut menu) = self.code_actions {
                     menu.sel = if menu.sel == 0 { n - 1 } else { menu.sel - 1 };
                 }
@@ -2637,6 +2641,21 @@ impl App {
                     m.sel = (m.sel + 1) % n;
                 }
             }
+            KeyCode::Tab
+                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                let n = m.rows.len();
+                if n > 0 {
+                    m.sel = (m.sel + 1) % n;
+                }
+            }
+            KeyCode::BackTab
+            | KeyCode::Tab
+                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                let n = m.rows.len();
+                if n > 0 {
+                    m.sel = (m.sel + n - 1) % n;
+                }
+            }
             KeyCode::Char(c) if crate::keymap::typed_char(key.code, key.modifiers).is_some() => {
                 m.filter.push(crate::keymap::typed_char(key.code, key.modifiers).unwrap_or(c));
                 self.palette_refilter();
@@ -2660,12 +2679,15 @@ impl App {
         use crossterm::event::KeyCode;
         let n = self.completion.as_ref().map(|m| m.items.len()).unwrap_or(0);
         match key.code {
-            KeyCode::Tab => {
+            KeyCode::Tab
+                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
                 if let Some(ref mut menu) = self.completion {
                     menu.sel = (menu.sel + 1) % n;
                 }
             }
-            KeyCode::BackTab => {
+            KeyCode::BackTab
+            | KeyCode::Tab
+                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
                 if let Some(ref mut menu) = self.completion {
                     menu.sel = if menu.sel == 0 { n - 1 } else { menu.sel - 1 };
                 }
@@ -2820,6 +2842,67 @@ impl App {
         }
     }
 
+    fn caret_is_at_identifier_word_end(&self) -> bool {
+        let doc = &self.docs[self.active];
+        if doc.cursor == 0 || doc.cursor > doc.rope.len_chars() {
+            return false;
+        }
+        let prev = doc.rope.char(doc.cursor - 1);
+        if !prev.is_alphanumeric() && prev != '_' {
+            return false;
+        }
+        if doc.cursor == doc.rope.len_chars() {
+            return true;
+        }
+        let next = doc.rope.char(doc.cursor);
+        !next.is_alphanumeric() && next != '_'
+    }
+
+    fn outdent(&mut self) {
+        let indent_width = self.config.editor.indent_width as usize;
+        let (first_line, last_line) = {
+            let doc = &self.docs[self.active];
+            let len = doc.rope.len_chars();
+            if let Some((a, b)) = doc.selection() {
+                let last = if b > a && b > 0 && b <= len && doc.rope.char(b - 1) == '\n' {
+                    doc.rope.char_to_line(b - 1)
+                } else {
+                    doc.rope.char_to_line(b.min(len))
+                };
+                (doc.rope.char_to_line(a), last)
+            } else {
+                let line = doc.rope.char_to_line(doc.cursor.min(len));
+                (line, line)
+            }
+        };
+
+        let doc = &mut self.docs[self.active];
+        let mut edits = Vec::new();
+        for line in first_line..=last_line {
+            let start = doc.rope.line_to_char(line);
+            let line_len = doc.rope.line(line).len_chars();
+            let removable = if line_len > 0 && doc.rope.char(start) == '\t' {
+                1
+            } else {
+                let mut count = 0;
+                while count < indent_width && count < line_len {
+                    if doc.rope.char(start + count) == ' ' {
+                        count += 1;
+                    } else {
+                        break;
+                    }
+                }
+                count
+            };
+            if removable > 0 {
+                edits.push((start, start + removable, String::new()));
+            }
+        }
+        if !edits.is_empty() {
+            doc.apply_text_edits(edits);
+        }
+    }
+
     pub fn handle_command(&mut self, cmd: crate::keymap::Command) {
         use crate::keymap::Command::*;
         if matches!(cmd, Help) {
@@ -2892,7 +2975,11 @@ impl App {
                                 crate::prompt::PromptField::Pattern
                             };
                         }
-                        _ => p.choice = p.choice.cycle(),
+                        crate::prompt::PromptKind::ConfirmQuit
+                        | crate::prompt::PromptKind::ConfirmReload => {
+                            p.choice = p.choice.cycle()
+                        }
+                        _ => {}
                     }
                 }
                 PromptCancel => match self.prompt.as_ref().map(|p| p.kind) {
@@ -2973,7 +3060,7 @@ impl App {
                 self.edit_with_selection(&text, 1 + indent.chars().count());
             }
             Indent => {
-                // Smart-Tab: if cursor is on/after identifier char AND lang has LSP → trigger completion
+                // Smart-Tab: complete at identifier word end, otherwise insert indent.
                 let should_complete = {
                     let doc = &self.docs[self.active];
                     let path = doc.path.as_ref();
@@ -2981,12 +3068,7 @@ impl App {
                     let has_server = lang
                         .map(|l| crate::lsp::command_for(&self.config, l).is_some())
                         .unwrap_or(false);
-                    if has_server && doc.cursor > 0 {
-                        let prev_char = doc.rope.char(doc.cursor - 1);
-                        prev_char.is_alphanumeric() || prev_char == '_'
-                    } else {
-                        false
-                    }
+                    has_server && self.caret_is_at_identifier_word_end()
                 };
                 if should_complete {
                     self.trigger_completion();
@@ -2996,6 +3078,7 @@ impl App {
                 let indent_str = " ".repeat(spaces);
                 self.edit_with_selection(&indent_str, spaces);
             }
+            Outdent => self.outdent(),
             Backspace => {
                 let sel = self.take_selection();
                 let d = self.doc_mut();
@@ -6286,6 +6369,21 @@ mod tests {
     }
 
     #[test]
+    fn tab_does_not_change_choice_for_text_prompts() {
+        use crate::prompt::{Choice, Prompt, PromptKind};
+        for kind in [PromptKind::SaveAs, PromptKind::Rename, PromptKind::Command] {
+            let mut app = App::new(vec![]);
+            app.prompt = Some(Prompt::new(kind, String::new()));
+            app.handle_command(Command::PromptCycle);
+            assert_eq!(
+                app.prompt.as_ref().unwrap().choice,
+                Choice::Cancel,
+                "Tab must not cycle a hidden choice for {kind:?}"
+            );
+        }
+    }
+
+    #[test]
     fn find_prompt_tab_toggles_fields_and_live_search_runs_as_you_type() {
         use crate::prompt::PromptField;
         use ropey::Rope;
@@ -7861,6 +7959,70 @@ mod tests {
         app.handle_command(Command::SidebarCancel);
         assert!(app.sidebar.is_none());
         assert_eq!(app.docs.len(), docs, "nothing opened by Esc");
+    }
+
+    #[test]
+    fn shift_tab_key_encodings_route_to_outdent_in_edit_mode() {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        let encodings = [
+            (KeyCode::BackTab, KeyModifiers::NONE),
+            (KeyCode::BackTab, KeyModifiers::SHIFT),
+            (KeyCode::Tab, KeyModifiers::SHIFT),
+            (KeyCode::Char('\t'), KeyModifiers::SHIFT),
+        ];
+        for (code, modifiers) in encodings {
+            let cfg = crate::config::from_str("[editor]\nindent_width = 4\n").unwrap();
+            let mut app = App::new_with_config(vec![], cfg);
+            app.doc_mut().rope = ropey::Rope::from_str("    alpha\n");
+            app.doc_mut().cursor = 7;
+            let key = crossterm::event::KeyEvent::new(code, modifiers);
+            assert_eq!(app.key_owner(&key), KeyOwner::Normal);
+            let cmd = crate::keymap::lookup_with(&app.config.keys, app.mode, app.pending, &key)
+                .expect("Shift-Tab must route to a command");
+            app.handle_command(cmd);
+            assert_eq!(app.doc().rope.to_string(), "alpha\n", "encoding {code:?} {modifiers:?}");
+        }
+    }
+
+    #[test]
+    fn shift_tab_outdents_current_line() {
+        let cfg = crate::config::from_str("[editor]\nindent_width = 4\n").unwrap();
+        let mut app = App::new_with_config(vec![], cfg);
+        app.doc_mut().rope = ropey::Rope::from_str("    alpha\n");
+        app.doc_mut().cursor = 7;
+        app.handle_command(Command::Outdent);
+        assert_eq!(app.doc().rope.to_string(), "alpha\n");
+    }
+
+    #[test]
+    fn shift_tab_outdents_selection_as_one_undo_batch() {
+        let mut app = App::new(vec![]);
+        app.doc_mut().rope = ropey::Rope::from_str("  a\n  b\n");
+        app.doc_mut().selections = vec![crate::document::Selection { anchor: 0, head: 7 }];
+        app.doc_mut().cursor = 7;
+        app.handle_command(Command::Outdent);
+        assert_eq!(app.doc().rope.to_string(), "a\nb\n");
+        app.doc_mut().undo();
+        assert_eq!(app.doc().rope.to_string(), "  a\n  b\n");
+    }
+
+    #[test]
+    fn shift_tab_removes_one_tab() {
+        let mut app = App::new(vec![]);
+        app.doc_mut().rope = ropey::Rope::from_str("\talpha\n");
+        app.doc_mut().cursor = 1;
+        app.handle_command(Command::Outdent);
+        assert_eq!(app.doc().rope.to_string(), "alpha\n");
+    }
+
+    #[test]
+    fn tab_completion_requires_identifier_word_end() {
+        let mut app = App::new(vec![]);
+        app.doc_mut().rope = ropey::Rope::from_str("alpX");
+        app.doc_mut().cursor = 3;
+        assert!(!app.caret_is_at_identifier_word_end());
+        app.doc_mut().cursor = 4;
+        assert!(app.caret_is_at_identifier_word_end());
     }
 
     #[test]
@@ -9884,6 +10046,29 @@ mod palette_tests {
             !rows.is_empty() && rows[0].name == "save",
             "filter 'sav' ranks save first"
         );
+    }
+
+    #[test]
+    fn palette_tab_cycles_forward_wrapping() {
+        let mut app = App::new(vec![]);
+        palette(&mut app);
+        let n = app.palette_menu.as_ref().unwrap().rows.len();
+        assert!(n >= 3, "palette should have enough rows");
+        app.handle_palette_key(&key(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.palette_menu.as_ref().unwrap().sel, 1);
+        app.palette_menu.as_mut().unwrap().sel = n - 1;
+        app.handle_palette_key(&key(KeyCode::Tab, KeyModifiers::NONE));
+        assert_eq!(app.palette_menu.as_ref().unwrap().sel, 0);
+    }
+
+    #[test]
+    fn palette_backtab_cycles_backward_wrapping() {
+        let mut app = App::new(vec![]);
+        palette(&mut app);
+        assert!(!app.palette_menu.as_ref().unwrap().rows.is_empty());
+        app.handle_palette_key(&key(KeyCode::BackTab, KeyModifiers::SHIFT));
+        let n = app.palette_menu.as_ref().unwrap().rows.len();
+        assert_eq!(app.palette_menu.as_ref().unwrap().sel, n - 1);
     }
 
     #[test]

@@ -616,6 +616,7 @@ pub enum Command {
     InsertChar(char),
     InsertNewline,
     Indent,
+    Outdent,
     Backspace,
     Delete,
     // motions
@@ -908,6 +909,12 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
                 _ => {}
             }
         }
+    }
+    let shift_tab = matches!(key.code, KeyCode::BackTab)
+        || (key.code == KeyCode::Tab && key.modifiers.contains(KeyModifiers::SHIFT))
+        || (key.code == KeyCode::Char('\t') && key.modifiers.contains(KeyModifiers::SHIFT));
+    if shift_tab {
+        return Some(Command::Outdent);
     }
     let extend = key.modifiers.contains(KeyModifiers::SHIFT);
     let plain = key.modifiers.is_empty();
@@ -1322,6 +1329,7 @@ pub fn command_by_name(name: &str) -> Option<Command> {
         "resize_terminal.grow" => Some(Command::ResizeTerminal(1)),
         "resize_terminal.shrink" => Some(Command::ResizeTerminal(-1)),
         "indent" => Some(Command::Indent),
+        "outdent" => Some(Command::Outdent),
         "insert_newline" => Some(Command::InsertNewline),
         "backspace" => Some(Command::Backspace),
         "delete" => Some(Command::Delete),
@@ -2047,6 +2055,29 @@ mod tests {
             lookup(Mode::Action, None, &key(KeyCode::Esc, KeyModifiers::NONE)),
             Some(Command::EnterEditMode)
         );
+    }
+
+    #[test]
+    fn backtab_maps_to_outdent_in_edit_and_action_modes() {
+        for mode in [Mode::Edit, Mode::Action] {
+            assert_eq!(
+                lookup(mode, None, &key(KeyCode::BackTab, KeyModifiers::SHIFT)),
+                Some(Command::Outdent)
+            );
+            assert_eq!(
+                lookup(mode, None, &key(KeyCode::BackTab, KeyModifiers::NONE)),
+                Some(Command::Outdent)
+            );
+            assert_eq!(
+                lookup(mode, None, &key(KeyCode::Tab, KeyModifiers::SHIFT)),
+                Some(Command::Outdent)
+            );
+            assert_eq!(
+                lookup(mode, None, &key(KeyCode::Char('\t'), KeyModifiers::SHIFT)),
+                Some(Command::Outdent)
+            );
+        }
+        assert_eq!(command_by_name("outdent"), Some(Command::Outdent));
     }
 
     #[test]

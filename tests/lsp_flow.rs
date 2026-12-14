@@ -852,6 +852,31 @@ fn test_smart_tab_on_identifier_triggers_completion() {
     app.lsp.shutdown_all();
 }
 
+#[test]
+fn test_tab_middle_of_identifier_indents() {
+    let root = temp_root();
+    let file = root.join("smart_middle.rs");
+    std::fs::write(&file, "alpX\n").unwrap();
+
+    let mut app = App::new_with_config(vec![file.clone()], mock_config());
+    wait_app_event(
+        &mut app,
+        |e| matches!(e, LspEvent::Diagnostics { .. }),
+        Duration::from_millis(2000),
+    )
+    .expect("initial Diagnostics");
+
+    app.docs[0].cursor = 3;
+    let before_gen = app.docs[0].edit_gen;
+    app.handle_command(Command::Indent);
+
+    assert!(app.completion.is_none(), "middle of identifier must indent");
+    assert_ne!(app.docs[0].edit_gen, before_gen, "indent must edit buffer");
+    assert_eq!(app.docs[0].rope.to_string(), "alp  X\n");
+
+    app.lsp.shutdown_all();
+}
+
 // Test: Tab on blank line still indents (no LSP for that file's lang)
 #[test]
 fn test_tab_on_blank_line_indents_no_lsp() {

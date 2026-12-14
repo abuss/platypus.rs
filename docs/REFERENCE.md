@@ -100,7 +100,7 @@ plat                     # no args: recent-files picker if history exists, else 
 | Key | Action |
 |---|---|
 | any printable | insert (a typed char replaces an active selection) |
-| `Enter` / `Tab` / `Backspace` / `Delete` | newline / indent / backspace / delete |
+| `Enter` / `Tab` / `Shift-Tab` / `Backspace` / `Delete` | newline / indent or completion / outdent / backspace / delete |
 | `←↑↓→` | move; hold `Shift` to extend the selection |
 | `Home` / `End` | line start / end (`Shift` extends) |
 | `PageUp` / `PageDown` | page (Shift extends) |
@@ -173,7 +173,7 @@ lookup is the picker (`Ctrl-P`).
 | `Enter` | submit (or step) |
 | `Esc` | cancel |
 | `↑` / `↓` | search/command history |
-| `Tab` | replace prompt: switch to the replacement field |
+| `Tab` | find prompt: switch pattern/replacement; confirm prompts: cycle save/discard/cancel |
 | `Ctrl-G` / `Ctrl-C` / `Ctrl-Q` | cancel (never quit mid-prompt) |
 
 Find is a **regex** with live underline preview; a broken pattern keeps the
@@ -185,13 +185,15 @@ undo key. `$1` / `${name}` expand capture groups; `$$` is a literal `$`.
 
 ### Popup menus
 
-- **Command palette** (`Ctrl-T`): type to filter (subsequence), `↑`/`↓`
-  select, `Enter` run, `Esc` close. Hints reflect your `[keys]` remaps.
+- **Command palette** (`Ctrl-T`): type to filter (subsequence), `↑`/`↓` or
+  `Tab`/`BackTab` select, `Enter` run, `Esc` close. Hints reflect your `[keys]` remaps.
 - **Completion** (`Ctrl-Space`): `Tab` down / `BackTab` up / `↑↓` /
   `Enter` accept / `Esc` close. The list is filtered client-side against
   the word before the caret; typing while open re-requests fresh items.
 - **Code actions** (`Ctrl-.` / `:codeaction` / palette): same keyboard as
   completion.
+- In Edit mode, Shift-Tab removes one configured indent level from the current
+  line or selected lines in one undo batch; a leading tab removes one tab.
 - Recent-files and goto pickers reuse the palette widget (type to filter,
   Enter opens).
 
