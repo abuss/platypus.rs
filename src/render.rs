@@ -633,7 +633,8 @@ pub fn draw(f: &mut Frame, app: &App) {
                                 } else {
                                     let fixed = format!("rename '…' → {}", pr.line);
                                     let fixed_len = fixed.chars().count();
-                                    let old_budget = (area.width as usize).saturating_sub(fixed_len);
+                                    let old_budget =
+                                        (area.width as usize).saturating_sub(fixed_len);
                                     if old_budget == 0 {
                                         fixed
                                     } else {
@@ -2330,6 +2331,7 @@ mod tests {
                     kind_letter: 'f',
                     text_edit: None,
                     insert: "foo".into(),
+                    snippet: false,
                 }],
                 sel: 0,
                 doc_idx: 0,
@@ -2358,12 +2360,14 @@ mod tests {
                         kind_letter: 'f',
                         text_edit: None,
                         insert: "foo".into(),
+                        snippet: false,
                     },
                     CompItem {
                         label: "bar".into(),
                         kind_letter: 'f',
                         text_edit: None,
                         insert: "bar".into(),
+                        snippet: false,
                     },
                 ],
                 sel: 0,
@@ -2435,6 +2439,7 @@ mod tests {
                     kind_letter: 'f',
                     text_edit: None,
                     insert: "foo".into(),
+                    snippet: false,
                 }],
                 sel: 0,
                 doc_idx: 0,
@@ -2632,8 +2637,14 @@ mod tests {
             }
             rendered.push('\n');
         }
-        assert!(rendered.contains("Help: Action"), "help title painted: {rendered:?}");
-        assert!(rendered.contains("Esc") && rendered.contains("Edit mode"), "context row painted");
+        assert!(
+            rendered.contains("Help: Action"),
+            "help title painted: {rendered:?}"
+        );
+        assert!(
+            rendered.contains("Esc") && rendered.contains("Edit mode"),
+            "context row painted"
+        );
     }
 
     #[test]
@@ -2876,16 +2887,27 @@ mod tests {
         let mut app = doc_app("hello\n");
         app.mode = crate::app::Mode::Edit;
         let echo = row_string(&buffer_of(&app, 80, 24), 23, 80);
-        assert!(echo.contains("Esc: enter Action mode"), "edit mode hint: {echo:?}");
+        assert!(
+            echo.contains("Esc: enter Action mode"),
+            "edit mode hint: {echo:?}"
+        );
 
         app.mode = crate::app::Mode::Action;
         app.doc_mut().selections.clear();
         let echo = row_string(&buffer_of(&app, 80, 24), 23, 80);
-        assert!(echo.contains("Esc: enter Edit mode"), "action mode hint: {echo:?}");
+        assert!(
+            echo.contains("Esc: enter Edit mode"),
+            "action mode hint: {echo:?}"
+        );
 
-        app.doc_mut().selections.push(crate::document::Selection { anchor: 0, head: 5 });
+        app.doc_mut()
+            .selections
+            .push(crate::document::Selection { anchor: 0, head: 5 });
         let echo = row_string(&buffer_of(&app, 80, 24), 23, 80);
-        assert!(echo.contains("Esc: clear selection"), "selection hint: {echo:?}");
+        assert!(
+            echo.contains("Esc: clear selection"),
+            "selection hint: {echo:?}"
+        );
         std::fs::remove_dir_all(app.doc().path.as_ref().unwrap().parent().unwrap()).ok();
     }
 
@@ -2931,7 +2953,10 @@ mod tests {
         app.prompt = Some(Prompt::new(PromptKind::Rename, "new".into()));
         let echo = row_string(&buffer_of(&app, 40, 24), 23, 40);
         assert!(echo.contains('…'), "long old name is truncated: {echo:?}");
-        assert!(echo.trim_end().ends_with("→ new"), "new name stays visible: {echo:?}");
+        assert!(
+            echo.trim_end().ends_with("→ new"),
+            "new name stays visible: {echo:?}"
+        );
         std::fs::remove_dir_all(app.doc().path.as_ref().unwrap().parent().unwrap()).ok();
     }
 
@@ -2943,7 +2968,11 @@ mod tests {
         p.replace = "bbbbbbbbbbbbbbbbbbbbbbbb".into();
         p.field = PromptField::Replace;
         app.prompt = Some(p);
-        app.replace = Some(crate::app::ReplaceFlow { next: 0, done: 0, a_armed: false });
+        app.replace = Some(crate::app::ReplaceFlow {
+            next: 0,
+            done: 0,
+            a_armed: false,
+        });
         app.status = Some((
             "replace 'aaaaaaaaaaaaaaaaaaaaaaaa' → 'bbbbbbbbbbbbbbbbbbbbbbbb' at 1:1? [0 done, 2 left] (y/n, a=all, e=stop, Esc)".into(),
             false,
@@ -3337,7 +3366,11 @@ mod tests {
         p.replace = "bar".into();
         p.field = PromptField::Replace;
         app.prompt = Some(p);
-        app.replace = Some(crate::app::ReplaceFlow { next: 0, done: 0, a_armed: false });
+        app.replace = Some(crate::app::ReplaceFlow {
+            next: 0,
+            done: 0,
+            a_armed: false,
+        });
         app.status = Some((
             "replace 'foo' → 'bar' at 1:1? [0 done, 2 left] (y/n, a=all, e=stop, Esc)".into(),
             false,

@@ -192,6 +192,9 @@ undo key. `$1` / `${name}` expand capture groups; `$$` is a literal `$`.
 - **Completion** (`Ctrl-Space`): `Tab` down / `BackTab` up / `↑↓` /
   `Enter` accept / `Esc` close. The list is filtered client-side against
   the word before the caret; typing while open re-requests fresh items.
+  Accepting a snippet expansion selects its first placeholder; `Tab` /
+  `Shift-Tab` then walk the tab stops (placeholder repeats mirror what
+  you type), `Esc` or `Tab` past the last stop ends it (`#77`).
 - **Code actions** (`Ctrl-.` / `:codeaction` / palette): same keyboard as
   completion.
 - In Edit mode, Shift-Tab removes one configured indent level from the current

@@ -124,6 +124,8 @@ pub struct App {
     lsp_death_count: std::collections::HashMap<String, u32>,
     /// Active completion menu, if any.
     pub completion: Option<CompMenu>,
+    /// Active snippet tab-stop session (#77), or None
+    pub snippet_session: Option<SnippetSession>,
     /// Pending completion request: (request_id, doc_path, edit_gen_at_request).
     /// Path used instead of idx because docs shift on close.
     pub pending_completion: Option<(u64, PathBuf, u64)>,
@@ -208,8 +210,21 @@ pub struct CompItem {
     pub kind_letter: char,
     /// text_edit if the server provided one: (line, start_char, end_char, new_text)
     pub text_edit: Option<(usize, usize, usize, String)>,
-    /// Snippet-stripped insert text (used when no text_edit)
+    /// Raw insert text (used when no text_edit); LSP snippet syntax when snippet
     pub insert: String,
+    /// Server declared insertTextFormat=2: insert/newText is snippet syntax,
+    /// expanded with tab stops on accept (#77)
+    pub snippet: bool,
+}
+
+/// Active snippet expansion (#77): stop ranges are doc char offsets, kept
+/// current by snippet_settle. Typing over the selected placeholder and
+/// Tab/Shift-Tab navigate; Esc or a stop past the last ends it.
+#[derive(Debug, Clone)]
+pub struct SnippetSession {
+    pub doc_idx: usize,
+    pub stops: Vec<crate::lsp::snippet::SnippetStop>,
+    pub current: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -526,6 +541,7 @@ impl App {
             lsp_spawn_failed: std::collections::HashSet::new(),
             lsp_death_count: std::collections::HashMap::new(),
             completion: None,
+            snippet_session: None,
             pending_completion: None,
             pending_goto: None,
             pending_format: None,
@@ -663,9 +679,7 @@ impl App {
                             && self
                                 .sidebar
                                 .as_ref()
-                                .is_some_and(|s| {
-                                    s.mode == crate::sidebar::SidebarMode::Diagnostics
-                                })
+                                .is_some_and(|s| s.mode == crate::sidebar::SidebarMode::Diagnostics)
                         {
                             if let Some(sidebar) = &mut self.sidebar {
                                 sidebar.set_diags(self.docs[i].lsp_diags.clone());
@@ -1006,11 +1020,8 @@ impl App {
                 .and_then(|v| v.as_u64())
                 .unwrap_or(1)
                 == 2;
-            let insert = if is_snippet {
-                crate::lsp::snippet::strip_snippet(&raw_insert)
-            } else {
-                raw_insert
-            };
+            // keep raw snippet syntax; expanded (with tab stops) on accept
+            let insert = raw_insert;
 
             // text_edit: convert utf16 range to char range now
             let text_edit = item.get("textEdit").and_then(|te| {
@@ -1043,6 +1054,7 @@ impl App {
                 kind_letter,
                 text_edit,
                 insert,
+                snippet: is_snippet,
             });
         }
 
@@ -1794,7 +1806,7 @@ impl App {
         let abs = path.canonicalize().unwrap_or_else(|_| path.clone());
         let uri = crate::lsp::path_to_uri(&abs);
         let root = crate::lsp::project_root(&path);
-        
+
         if let Some(id) = self.lsp.request(
             lang,
             &root,
@@ -1824,7 +1836,7 @@ impl App {
         }
         self.lsp_attach(idx);
         let root = crate::lsp::project_root(&path);
-        
+
         if let Some(id) = self.lsp.request(
             lang,
             &root,
@@ -1843,7 +1855,7 @@ impl App {
                 let _id = *id;
                 let result = result.clone();
                 self.pending_file_symbols = None;
-                
+
                 // Parse and populate sidebar
                 if let Ok(symbols) = crate::symbols::parse_file_symbols(result) {
                     if let Some(sidebar) = &mut self.sidebar {
@@ -1874,7 +1886,7 @@ impl App {
                 let _id = *id;
                 let result = result.clone();
                 self.pending_workspace_symbols = None;
-                
+
                 // Parse and populate sidebar
                 if let Ok(symbols) = crate::symbols::parse_workspace_symbols(result) {
                     if let Some(sidebar) = &mut self.sidebar {
@@ -2050,15 +2062,19 @@ impl App {
             .unwrap_or(0);
         match key.code {
             KeyCode::Tab | KeyCode::Down
-                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                if !key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 if let Some(ref mut menu) = self.code_actions {
                     menu.sel = (menu.sel + 1) % n;
                 }
             }
-            KeyCode::BackTab
-            | KeyCode::Up
-            | KeyCode::Tab
-                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+            KeyCode::BackTab | KeyCode::Up | KeyCode::Tab
+                if key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 if let Some(ref mut menu) = self.code_actions {
                     menu.sel = if menu.sel == 0 { n - 1 } else { menu.sel - 1 };
                 }
@@ -2307,15 +2323,19 @@ impl App {
         let n = self.goto_menu.as_ref().map(|m| m.items.len()).unwrap_or(0);
         match key.code {
             KeyCode::Tab | KeyCode::Down
-                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                if !key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 if let Some(ref mut menu) = self.goto_menu {
                     menu.sel = (menu.sel + 1) % n;
                 }
             }
-            KeyCode::BackTab
-            | KeyCode::Up
-            | KeyCode::Tab
-                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+            KeyCode::BackTab | KeyCode::Up | KeyCode::Tab
+                if key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 if let Some(ref mut menu) = self.goto_menu {
                     menu.sel = if menu.sel == 0 { n - 1 } else { menu.sel - 1 };
                 }
@@ -2479,12 +2499,23 @@ impl App {
             let from = line_start + start_c;
             let to = line_start + end_c;
             let new_text = new_text.clone();
-            let ins_len = new_text.chars().count();
+            // snippet newText was previously inserted raw with literal ${...} (#77 fix)
+            let (text, stops) = if item.snippet {
+                crate::lsp::snippet::parse_snippet(&new_text)
+            } else {
+                (new_text, Vec::new())
+            };
+            let ins_len = text.chars().count();
             let d = &mut self.docs[menu.doc_idx];
-            d.edit(from, &new_text, to - from);
-            d.cursor = from + ins_len;
+            d.edit(from, &text, to - from);
+            if stops.is_empty() {
+                d.cursor = from + ins_len;
+            } else {
+                self.start_snippet_session(menu.doc_idx, from, stops);
+            }
         } else {
             let insert = item.insert.clone();
+            let is_snippet = item.snippet;
             // word-start: scan left over identifier chars from cursor
             let doc = &self.docs[menu.doc_idx];
             let cursor = doc.cursor;
@@ -2499,13 +2530,194 @@ impl App {
                 }
             }
             let remove_len = cursor - word_start;
-            let ins_len = insert.chars().count();
+            let (text, stops) = if is_snippet {
+                crate::lsp::snippet::parse_snippet(&insert)
+            } else {
+                (insert, Vec::new())
+            };
+            let ins_len = text.chars().count();
             let d = &mut self.docs[menu.doc_idx];
-            d.edit(word_start, &insert, remove_len);
-            d.cursor = word_start + ins_len;
+            d.edit(word_start, &text, remove_len);
+            if stops.is_empty() {
+                d.cursor = word_start + ins_len;
+            } else {
+                self.start_snippet_session(menu.doc_idx, word_start, stops);
+            }
         }
         // menu painted relative to active doc's cursor; keep them consistent
         self.active = menu.doc_idx;
+    }
+
+    /// Begin a snippet tab-stop session (#77): stop ranges are relative to the
+    /// expansion's insertion offset; the current stop is shown as a selection
+    /// so the visual indication and type-over-selection come for free.
+    fn start_snippet_session(
+        &mut self,
+        doc_idx: usize,
+        base: usize,
+        stops: Vec<crate::lsp::snippet::SnippetStop>,
+    ) {
+        let stops = stops
+            .into_iter()
+            .map(|mut s| {
+                s.start += base;
+                s.end += base;
+                for m in s.mirrors.iter_mut() {
+                    m.0 += base;
+                    m.1 += base;
+                }
+                s
+            })
+            .collect();
+        self.snippet_session = Some(SnippetSession {
+            doc_idx,
+            stops,
+            current: 0,
+        });
+        self.snippet_select_current();
+    }
+
+    fn snippet_select_current(&mut self) {
+        if let Some(session) = self.snippet_session.as_ref() {
+            let stop = &session.stops[session.current];
+            let (start, end) = (stop.start, stop.end);
+            let doc = &mut self.docs[session.doc_idx];
+            doc.cursor = start;
+            doc.selections = vec![crate::document::Selection {
+                anchor: start,
+                head: end,
+            }];
+        }
+    }
+
+    /// Settle the stop being left: shift later offsets by the typed length
+    /// and copy the typed text over the mirrors. Go-port shortcut — settles
+    /// on leave, not live; flat rope offsets stay exact across lines.
+    fn snippet_settle(&mut self) {
+        let session = match self.snippet_session.as_mut() {
+            Some(s) => s,
+            None => return,
+        };
+        let doc_idx = session.doc_idx; // copy: later self.docs borrows must not clash
+        let stop = &session.stops[session.current];
+        let (start, end) = (stop.start, stop.end);
+        let mirrors: Vec<(usize, usize)> = stop.mirrors.clone();
+        let cursor = self.docs[doc_idx].cursor;
+        if cursor < start {
+            // cursor left the stop's territory without a settle-able edit:
+            // offsets may be stale, but shifting them would be guesswork
+            return;
+        }
+        // the left stop now covers exactly what was typed, so settling it
+        // again (after Shift-Tab back into it) stays idempotent
+        session.stops[session.current].end = cursor;
+        let delta = cursor as i64 - end as i64;
+        if delta != 0 {
+            Self::shift_stop_mirrors(session, session.current, end, delta);
+            Self::shift_stops(session, session.current + 1, end, delta);
+        }
+        if mirrors.is_empty() {
+            return;
+        }
+        let typed: String = self.docs[doc_idx]
+            .rope
+            .slice(start..cursor)
+            .chars()
+            .collect();
+        let typed_len = typed.chars().count();
+        let mut mirrors = mirrors;
+        // high→low so earlier mirror offsets stay valid (as in apply_text_edits)
+        mirrors.sort_by_key(|m| std::cmp::Reverse(m.0));
+        for (ms, me) in mirrors {
+            self.docs[doc_idx].edit(ms, &typed, me - ms);
+            let d = typed_len as i64 - (me - ms) as i64;
+            if d != 0 {
+                if let Some(session) = self.snippet_session.as_mut() {
+                    Self::shift_stops(session, session.current + 1, me, d);
+                }
+            }
+        }
+    }
+
+    /// Shift start/end/mirror offsets at or after `from` for stops from `from_stop` on.
+    fn shift_stops(session: &mut SnippetSession, from_stop: usize, from: usize, delta: i64) {
+        let shift = |v: &mut usize| {
+            if *v >= from {
+                *v = (*v as i64 + delta) as usize;
+            }
+        };
+        for s in session.stops[from_stop..].iter_mut() {
+            shift(&mut s.start);
+            shift(&mut s.end);
+            for m in s.mirrors.iter_mut() {
+                shift(&mut m.0);
+                shift(&mut m.1);
+            }
+        }
+    }
+
+    fn shift_stop_mirrors(session: &mut SnippetSession, stop: usize, from: usize, delta: i64) {
+        let shift = |v: &mut usize| {
+            if *v >= from {
+                *v = (*v as i64 + delta) as usize;
+            }
+        };
+        for m in session.stops[stop].mirrors.iter_mut() {
+            shift(&mut m.0);
+            shift(&mut m.1);
+        }
+    }
+
+    /// Tab inside a snippet session: settle and advance; a stop past the
+    /// final one ends the session. Returns true when the key was consumed.
+    fn snippet_next(&mut self) -> bool {
+        let doc_ok = self
+            .snippet_session
+            .as_ref()
+            .is_some_and(|s| s.doc_idx == self.active);
+        if !doc_ok {
+            self.snippet_session = None;
+            return false;
+        }
+        self.snippet_settle();
+        self.snippet_session.as_mut().unwrap().current += 1;
+        if self.snippet_session.as_ref().unwrap().current
+            >= self.snippet_session.as_ref().unwrap().stops.len()
+        {
+            self.end_snippet();
+            return true;
+        }
+        self.snippet_select_current();
+        true
+    }
+
+    /// Shift-Tab inside a snippet session: settle and go back; before the
+    /// first stop this ends the session. Returns true when the key was consumed.
+    fn snippet_prev(&mut self) -> bool {
+        let doc_ok = self
+            .snippet_session
+            .as_ref()
+            .is_some_and(|s| s.doc_idx == self.active);
+        if !doc_ok {
+            self.snippet_session = None;
+            return false;
+        }
+        if self.snippet_session.as_ref().unwrap().current == 0 {
+            self.end_snippet();
+            return true;
+        }
+        self.snippet_settle();
+        self.snippet_session.as_mut().unwrap().current -= 1;
+        self.snippet_select_current();
+        true
+    }
+
+    fn end_snippet(&mut self) {
+        if let Some(session) = self.snippet_session.take() {
+            if session.doc_idx < self.docs.len() {
+                self.docs[session.doc_idx].selections.clear();
+            }
+        }
     }
 
     /// Handle a key event while the completion menu is open.
@@ -2548,8 +2760,7 @@ impl App {
                     .into_iter()
                     .filter_map(|row| {
                         let text = format!("{} {}", row.name, row.desc);
-                        crate::picker::subsequence_score(&text, &term)
-                            .map(|score| (score, row))
+                        crate::picker::subsequence_score(&text, &term).map(|score| (score, row))
                     })
                     .collect();
                 scored.sort_by_key(|x| std::cmp::Reverse(x.0));
@@ -2622,7 +2833,10 @@ impl App {
     }
 
     fn help_rows(&self, context: HelpContext) -> Vec<PaletteRow> {
-        let row = |name: &str, desc: &str, cmd: Option<crate::keymap::Command>, hint: Option<&'static str>| PaletteRow {
+        let row = |name: &str,
+                   desc: &str,
+                   cmd: Option<crate::keymap::Command>,
+                   hint: Option<&'static str>| PaletteRow {
             name: name.to_string(),
             desc: desc.to_string(),
             cmd,
@@ -2631,28 +2845,83 @@ impl App {
         };
         match context {
             HelpContext::Edit => vec![
-                row("Esc", "switch to Action mode", Some(crate::keymap::Command::EnterActionMode), Some("Esc")),
+                row(
+                    "Esc",
+                    "switch to Action mode",
+                    Some(crate::keymap::Command::EnterActionMode),
+                    Some("Esc"),
+                ),
                 row("type", "insert text/newline/indent", None, None),
                 row("arrows", "move; Shift extends", None, None),
                 row("Ctrl-A/E", "line start / end", None, None),
-                row("save", "save current buffer", Some(crate::keymap::Command::Save), Some("C-s")),
-                row("undo/redo", "undo / redo", Some(crate::keymap::Command::Undo), Some("C-z/C-y")),
-                row("find", "search/replace prompt", Some(crate::keymap::Command::Find), Some("C-f")),
-                row("open_file", "fuzzy file picker", Some(crate::keymap::Command::OpenSidebarPicker), Some("C-p")),
-                row("file_tree", "project tree sidebar", Some(crate::keymap::Command::OpenSidebarTree), Some("C-b")),
-                row("command_palette", "all commands", Some(crate::keymap::Command::CommandPalette), Some("C-t")),
+                row(
+                    "save",
+                    "save current buffer",
+                    Some(crate::keymap::Command::Save),
+                    Some("C-s"),
+                ),
+                row(
+                    "undo/redo",
+                    "undo / redo",
+                    Some(crate::keymap::Command::Undo),
+                    Some("C-z/C-y"),
+                ),
+                row(
+                    "find",
+                    "search/replace prompt",
+                    Some(crate::keymap::Command::Find),
+                    Some("C-f"),
+                ),
+                row(
+                    "open_file",
+                    "fuzzy file picker",
+                    Some(crate::keymap::Command::OpenSidebarPicker),
+                    Some("C-p"),
+                ),
+                row(
+                    "file_tree",
+                    "project tree sidebar",
+                    Some(crate::keymap::Command::OpenSidebarTree),
+                    Some("C-b"),
+                ),
+                row(
+                    "command_palette",
+                    "all commands",
+                    Some(crate::keymap::Command::CommandPalette),
+                    Some("C-t"),
+                ),
             ],
             HelpContext::Action => vec![
-                row("Esc", "back to Edit mode", Some(crate::keymap::Command::EnterEditMode), Some("Esc")),
+                row(
+                    "Esc",
+                    "back to Edit mode",
+                    Some(crate::keymap::Command::EnterEditMode),
+                    Some("Esc"),
+                ),
                 row("arrows/w/b", "move; word forward/back", None, None),
                 row("f/F", "jump to char on line", None, None),
                 row("Space/x/X", "select char/line/expand", None, None),
                 row("y/p/P/d/c", "yank/paste/delete/change", None, None),
                 row("u/U", "undo / redo", None, None),
-                row("/ n/N", "find / next / previous", Some(crate::keymap::Command::Find), Some("/")),
-                row("%", "jump to matching bracket", Some(crate::keymap::Command::MatchBracket), Some("%")),
+                row(
+                    "/ n/N",
+                    "find / next / previous",
+                    Some(crate::keymap::Command::Find),
+                    Some("/"),
+                ),
+                row(
+                    "%",
+                    "jump to matching bracket",
+                    Some(crate::keymap::Command::MatchBracket),
+                    Some("%"),
+                ),
                 row("g d/o/g", "goto def/back/lazygit", None, None),
-                row(":  ?", "command / help", Some(crate::keymap::Command::CommandPrefix), Some(":")),
+                row(
+                    ":  ?",
+                    "command / help",
+                    Some(crate::keymap::Command::CommandPrefix),
+                    Some(":"),
+                ),
             ],
             HelpContext::Prompt => vec![
                 row("type", "edit prompt text", None, None),
@@ -2664,23 +2933,68 @@ impl App {
             ],
             HelpContext::Sidebar => vec![
                 row("Up/Down", "move through rows", None, Some("Up/Down")),
-                row("Left/Right", "collapse / expand dir", None, Some("Left/Right")),
+                row(
+                    "Left/Right",
+                    "collapse / expand dir",
+                    None,
+                    Some("Left/Right"),
+                ),
                 row("type", "filter rows live", None, None),
-                row("Backspace", "remove filter character", None, Some("Backspace")),
+                row(
+                    "Backspace",
+                    "remove filter character",
+                    None,
+                    Some("Backspace"),
+                ),
                 row("Enter", "open file / toggle dir", None, Some("Enter")),
-                row("Alt-Enter", "make selected dir the root", None, Some("A-Enter")),
+                row(
+                    "Alt-Enter",
+                    "make selected dir the root",
+                    None,
+                    Some("A-Enter"),
+                ),
                 row("Tab", "toggle expand/collapse", None, Some("Tab")),
                 row("Ctrl-R", "rescan tree", None, Some("C-r")),
-                row("Alt-Left/Right", "resize sidebar", None, Some("A-Left/Right")),
+                row(
+                    "Alt-Left/Right",
+                    "resize sidebar",
+                    None,
+                    Some("A-Left/Right"),
+                ),
                 row("Esc", "clear filter, then close", None, Some("Esc")),
             ],
             HelpContext::Terminal => vec![
                 row("shell keys", "keystrokes pass to the shell", None, None),
-                row("Ctrl-J / Ctrl-\\", "toggle terminal pane", Some(crate::keymap::Command::ToggleTerminal), Some("C-j/C-\\")),
-                row("Ctrl-Q", "quit plat", Some(crate::keymap::Command::Quit), Some("C-q")),
-                row("Ctrl-O", "suspend plat", Some(crate::keymap::Command::Suspend), Some("C-o")),
-                row("Alt-Up/Down", "resize terminal pane", None, Some("A-Up/Down")),
-                row("PageUp/PageDown", "scroll terminal history", None, Some("PgUp/PgDn")),
+                row(
+                    "Ctrl-J / Ctrl-\\",
+                    "toggle terminal pane",
+                    Some(crate::keymap::Command::ToggleTerminal),
+                    Some("C-j/C-\\"),
+                ),
+                row(
+                    "Ctrl-Q",
+                    "quit plat",
+                    Some(crate::keymap::Command::Quit),
+                    Some("C-q"),
+                ),
+                row(
+                    "Ctrl-O",
+                    "suspend plat",
+                    Some(crate::keymap::Command::Suspend),
+                    Some("C-o"),
+                ),
+                row(
+                    "Alt-Up/Down",
+                    "resize terminal pane",
+                    None,
+                    Some("A-Up/Down"),
+                ),
+                row(
+                    "PageUp/PageDown",
+                    "scroll terminal history",
+                    None,
+                    Some("PgUp/PgDn"),
+                ),
             ],
         }
     }
@@ -2778,22 +3092,28 @@ impl App {
                 }
             }
             KeyCode::Tab
-                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                if !key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 let n = m.rows.len();
                 if n > 0 {
                     m.sel = (m.sel + 1) % n;
                 }
             }
-            KeyCode::BackTab
-            | KeyCode::Tab
-                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+            KeyCode::BackTab | KeyCode::Tab
+                if key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 let n = m.rows.len();
                 if n > 0 {
                     m.sel = (m.sel + n - 1) % n;
                 }
             }
             KeyCode::Char(c) if crate::keymap::typed_char(key.code, key.modifiers).is_some() => {
-                m.filter.push(crate::keymap::typed_char(key.code, key.modifiers).unwrap_or(c));
+                m.filter
+                    .push(crate::keymap::typed_char(key.code, key.modifiers).unwrap_or(c));
                 self.palette_refilter();
                 return;
             }
@@ -2816,14 +3136,19 @@ impl App {
         let n = self.completion.as_ref().map(|m| m.items.len()).unwrap_or(0);
         match key.code {
             KeyCode::Tab
-                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                if !key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 if let Some(ref mut menu) = self.completion {
                     menu.sel = (menu.sel + 1) % n;
                 }
             }
-            KeyCode::BackTab
-            | KeyCode::Tab
-                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+            KeyCode::BackTab | KeyCode::Tab
+                if key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::SHIFT) =>
+            {
                 if let Some(ref mut menu) = self.completion {
                     menu.sel = if menu.sel == 0 { n - 1 } else { menu.sel - 1 };
                 }
@@ -3116,9 +3441,7 @@ impl App {
                             };
                         }
                         crate::prompt::PromptKind::ConfirmQuit
-                        | crate::prompt::PromptKind::ConfirmReload => {
-                            p.choice = p.choice.cycle()
-                        }
+                        | crate::prompt::PromptKind::ConfirmReload => p.choice = p.choice.cycle(),
                         _ => {}
                     }
                 }
@@ -3180,7 +3503,11 @@ impl App {
                             start -= 1;
                         }
                         let word: String = d.rope.slice(start..cur).chars().collect();
-                        let before = if start > 0 { Some(d.rope.char(start - 1)) } else { None };
+                        let before = if start > 0 {
+                            Some(d.rope.char(start - 1))
+                        } else {
+                            None
+                        };
                         starts_completion(mode, c, &word, before)
                             && crate::syntax::language_for(d.path.as_deref())
                                 .is_some_and(|l| crate::lsp::command_for(&self.config, l).is_some())
@@ -3222,6 +3549,10 @@ impl App {
                 self.edit_with_selection(&text, 1 + indent.chars().count());
             }
             Indent => {
+                // Snippet tab-stop session takes Tab before anything else (#77).
+                if self.snippet_next() {
+                    return;
+                }
                 // Tab with an active selection indents every covered line,
                 // mirroring Outdent (selection = indent intent, so the
                 // smart-Tab completion gate never fires here either).
@@ -3256,7 +3587,14 @@ impl App {
                 let indent_str = " ".repeat(spaces);
                 self.edit_with_selection(&indent_str, spaces);
             }
-            Outdent => self.outdent(),
+            Outdent => {
+                // Shift-Tab walks snippet tab stops back (#77); before the
+                // first stop it just ends the session, no buffer change.
+                if self.snippet_prev() {
+                    return;
+                }
+                self.outdent();
+            }
             Backspace => {
                 let sel = self.take_selection();
                 let d = self.doc_mut();
@@ -3353,7 +3691,11 @@ impl App {
                     }),
                 }
             }
-            EnterActionMode => self.mode = Mode::Action,
+            EnterActionMode => {
+                // Esc leaves any snippet session too (#77)
+                self.end_snippet();
+                self.mode = Mode::Action;
+            }
             EnterEditMode => {
                 if self.pending.take().is_some() {
                     return; // Esc cancels a pending key capture
@@ -3838,11 +4180,7 @@ impl App {
         if self.hover.is_some() {
             return Some("Esc: close hover");
         }
-        if self
-            .git_pane
-            .as_ref()
-            .is_some_and(|git| git.visible)
-        {
+        if self.git_pane.as_ref().is_some_and(|git| git.visible) {
             return Some("Esc: send to lazygit");
         }
         if self
@@ -3878,12 +4216,8 @@ impl App {
         if self.palette_menu.is_some() {
             return KeyOwner::Palette;
         }
-        if crate::keymap::lookup_with(
-            &self.config.keys,
-            self.mode,
-            self.pending,
-            key,
-        ) == Some(crate::keymap::Command::CommandPalette)
+        if crate::keymap::lookup_with(&self.config.keys, self.mode, self.pending, key)
+            == Some(crate::keymap::Command::CommandPalette)
         {
             return KeyOwner::Normal;
         }
@@ -4078,7 +4412,8 @@ impl App {
                 let flow = self.replace.as_mut().unwrap();
                 if !flow.a_armed {
                     flow.a_armed = true;
-                    self.status = Some((format!("a again: replace {left} remaining matches"), false));
+                    self.status =
+                        Some((format!("a again: replace {left} remaining matches"), false));
                     return;
                 }
                 let n = match self.doc_mut().replace_all_from(start, &repl) {
@@ -4172,12 +4507,8 @@ impl App {
     }
 
     fn undo_hint(&self) -> String {
-        crate::keymap::key_hint(
-            crate::keymap::Command::Undo,
-            &self.config.keys,
-            Some("C-z"),
-        )
-        .unwrap_or_else(|| "C-z".to_string())
+        crate::keymap::key_hint(crate::keymap::Command::Undo, &self.config.keys, Some("C-z"))
+            .unwrap_or_else(|| "C-z".to_string())
     }
 
     fn live_find_search(&mut self) {
@@ -4264,7 +4595,11 @@ impl App {
                                 {
                                     self.search_history.push(p.line.clone());
                                 }
-                                self.replace = Some(ReplaceFlow { next: 0, done: 0, a_armed: false });
+                                self.replace = Some(ReplaceFlow {
+                                    next: 0,
+                                    done: 0,
+                                    a_armed: false,
+                                });
                                 self.prompt = Some(p);
                                 self.highlight_flow_match();
                             }
@@ -4932,7 +5267,10 @@ impl App {
             .as_ref()
             .is_some_and(|s| s.mode == crate::sidebar::SidebarMode::Diagnostics)
         {
-            let diag = self.sidebar.as_ref().and_then(|s| s.diagnostic_at_cursor().cloned());
+            let diag = self
+                .sidebar
+                .as_ref()
+                .and_then(|s| s.diagnostic_at_cursor().cloned());
             if let Some(diag) = diag {
                 self.close_sidebar();
                 let d = self.doc_mut();
@@ -4989,7 +5327,10 @@ impl App {
             .as_ref()
             .is_some_and(|s| s.mode == crate::sidebar::SidebarMode::WorkspaceSymbols)
         {
-            let sym = self.sidebar.as_ref().and_then(|s| s.symbol_at_cursor().cloned());
+            let sym = self
+                .sidebar
+                .as_ref()
+                .and_then(|s| s.symbol_at_cursor().cloned());
             let Some(sym) = sym else { return };
             if let Some(uri) = sym.uri.as_deref() {
                 let target = crate::lsp::uri_to_path(uri);
@@ -5205,13 +5546,17 @@ impl App {
         };
         let block: String = d.rope.slice(block_start..block_end).chars().collect();
 
-        let (replace_start, replace_end, new_text, delta): (usize, usize, String, isize) = if !down {
+        let (replace_start, replace_end, new_text, delta): (usize, usize, String, isize) = if !down
+        {
             let prev_start = d.rope.line_to_char(start_line - 1);
             let prev: String = d.rope.slice(prev_start..block_start).chars().collect();
             let (swapped, dlt) = if !block.ends_with('\n') {
                 // block is EOF without trailing newline; prev ends with '\n'
                 let prev_trim = prev.strip_suffix('\n').unwrap_or(&prev).to_string();
-                (format!("{block}\n{prev_trim}"), -(prev.chars().count() as isize))
+                (
+                    format!("{block}\n{prev_trim}"),
+                    -(prev.chars().count() as isize),
+                )
             } else {
                 let p = prev.clone();
                 (format!("{block}{prev}"), -(p.chars().count() as isize))
@@ -5226,7 +5571,10 @@ impl App {
             let next: String = d.rope.slice(block_end..next_end).chars().collect();
             let (swapped, dlt) = if !next.ends_with('\n') {
                 let block_trim = block.strip_suffix('\n').unwrap_or(&block).to_string();
-                (format!("{next}\n{block_trim}"), next.chars().count() as isize)
+                (
+                    format!("{next}\n{block_trim}"),
+                    next.chars().count() as isize,
+                )
             } else {
                 let n = next.clone();
                 (format!("{next}{block}"), n.chars().count() as isize)
@@ -5282,11 +5630,12 @@ impl App {
             return;
         };
         let d = self.doc_mut();
-        let (start_char, end_char) = if let Some((a, b)) = d.selections.last().and_then(|s| s.range()) {
-            (a, b)
-        } else {
-            (d.cursor, d.cursor)
-        };
+        let (start_char, end_char) =
+            if let Some((a, b)) = d.selections.last().and_then(|s| s.range()) {
+                (a, b)
+            } else {
+                (d.cursor, d.cursor)
+            };
         let len_chars = d.rope.len_chars();
         let start_line = d.rope.char_to_line(start_char.min(len_chars));
         let mut end_line = d.rope.char_to_line(end_char.min(len_chars));
@@ -5398,7 +5747,11 @@ impl App {
         let line = start_line.min(d.rope.len_lines().saturating_sub(1));
         let ls = d.rope.line_to_char(line);
         let ll = d.rope.line(line).len_chars();
-        let eol = if ll > 0 && d.rope.char(ls + ll - 1) == '\n' { 1 } else { 0 };
+        let eol = if ll > 0 && d.rope.char(ls + ll - 1) == '\n' {
+            1
+        } else {
+            0
+        };
         d.cursor = (ls + ll.saturating_sub(eol)).min(d.rope.len_chars());
     }
 
@@ -5848,7 +6201,8 @@ mod tests {
 
     #[test]
     fn git_marks_refresh_after_close_and_reopen() {
-        let repo = std::env::temp_dir().join(format!("plat-gitreopen-{:?}", std::thread::current().id()));
+        let repo =
+            std::env::temp_dir().join(format!("plat-gitreopen-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&repo).unwrap();
         let f = repo.join("m.txt");
         std::fs::write(&f, "keep\nold\n").unwrap();
@@ -5901,7 +6255,8 @@ mod tests {
     fn spawn_diff_accepts_relative_doc_paths() {
         let _g = CD_LOCK.lock().unwrap();
         let start = std::env::current_dir().unwrap();
-        let repo = std::env::temp_dir().join(format!("plat-gitrel-{:?}", std::thread::current().id()));
+        let repo =
+            std::env::temp_dir().join(format!("plat-gitrel-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&repo).unwrap();
         let f = repo.join("m.txt");
         std::fs::write(&f, "keep\nold\n").unwrap();
@@ -5940,7 +6295,8 @@ mod tests {
     #[test]
     fn pump_git_marks_pulls_real_diff_into_active_doc() {
         use crate::git::{GitMark, MarkKind};
-        let repo = std::env::temp_dir().join(format!("plat-gitmark-{:?}", std::thread::current().id()));
+        let repo =
+            std::env::temp_dir().join(format!("plat-gitmark-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&repo).unwrap();
         let f = repo.join("m.txt");
         std::fs::write(&f, "keep\nold\n").unwrap();
@@ -6010,7 +6366,8 @@ mod tests {
             "expected main/master, got {branch:?}"
         );
         // plain dir outside any repo -> None, and cached so no re-spawn
-        let plain = std::env::temp_dir().join(format!("plat-br-plain-{:?}", std::thread::current().id()));
+        let plain =
+            std::env::temp_dir().join(format!("plat-br-plain-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&plain).unwrap();
         let g = plain.join("g.txt");
         std::fs::write(&g, "x").unwrap();
@@ -6151,7 +6508,10 @@ mod tests {
 
     #[test]
     fn toast_paints_above_status_line() {
-        let dir = std::env::temp_dir().join(format!("plat-toast-render-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat-toast-render-{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("t.txt");
         std::fs::write(&a, "x\n").unwrap();
@@ -6208,13 +6568,27 @@ mod tests {
         let app = App::new(vec![]);
 
         let edit = app.help_rows(HelpContext::Edit);
-        assert!(edit.iter().any(|r| r.name == "Esc" && r.desc.contains("Action")));
-        assert!(edit.iter().any(|r| r.name == "save" && r.default_hint == Some("C-s")));
+        assert!(
+            edit.iter()
+                .any(|r| r.name == "Esc" && r.desc.contains("Action"))
+        );
+        assert!(
+            edit.iter()
+                .any(|r| r.name == "save" && r.default_hint == Some("C-s"))
+        );
 
         let action = app.help_rows(HelpContext::Action);
         for key in [
-            "Esc", "arrows/w/b", "f/F", "Space/x/X", "y/p/P/d/c", "u/U", "/ n/N", "%",
-            "g d/o/g", ":  ?",
+            "Esc",
+            "arrows/w/b",
+            "f/F",
+            "Space/x/X",
+            "y/p/P/d/c",
+            "u/U",
+            "/ n/N",
+            "%",
+            "g d/o/g",
+            ":  ?",
         ] {
             assert!(
                 action.iter().any(|r| r.name == key),
@@ -6223,20 +6597,32 @@ mod tests {
         }
 
         let sidebar = app.help_rows(HelpContext::Sidebar);
-        assert!(sidebar.iter().any(|r| r.name == "Up/Down" && r.desc.contains("move")));
-        assert!(sidebar
-            .iter()
-            .any(|r| r.name == "Left/Right" && r.desc.contains("collapse")));
+        assert!(
+            sidebar
+                .iter()
+                .any(|r| r.name == "Up/Down" && r.desc.contains("move"))
+        );
+        assert!(
+            sidebar
+                .iter()
+                .any(|r| r.name == "Left/Right" && r.desc.contains("collapse"))
+        );
         assert!(
             !sidebar.iter().any(|r| r.name == "arrows"),
             "sidebar left/right do not move through rows"
         );
 
         let prompt = app.help_rows(HelpContext::Prompt);
-        assert!(prompt.iter().any(|r| r.name == "Enter" && r.desc.contains("submit")));
-        assert!(prompt
-            .iter()
-            .any(|r| r.name == "Ctrl-G/C/Q" && r.desc.contains("cancel")));
+        assert!(
+            prompt
+                .iter()
+                .any(|r| r.name == "Enter" && r.desc.contains("submit"))
+        );
+        assert!(
+            prompt
+                .iter()
+                .any(|r| r.name == "Ctrl-G/C/Q" && r.desc.contains("cancel"))
+        );
     }
 
     #[test]
@@ -6249,10 +6635,13 @@ mod tests {
         app.handle_command(crate::keymap::Command::PromptChar('l'));
         app.handle_command(crate::keymap::Command::PromptChar('p'));
         app.handle_command(crate::keymap::Command::PromptSubmit);
-        assert!(matches!(
-            app.palette_menu.as_ref().map(|m| m.kind),
-            Some(PaletteKind::Help(HelpContext::Action))
-        ), "colon :help opens the Help popup");
+        assert!(
+            matches!(
+                app.palette_menu.as_ref().map(|m| m.kind),
+                Some(PaletteKind::Help(HelpContext::Action))
+            ),
+            "colon :help opens the Help popup"
+        );
     }
 
     #[test]
@@ -6325,11 +6714,7 @@ mod tests {
 
     #[test]
     fn typing_open_bracket_inserts_a_pair() {
-        for (open, want) in [
-            ('(', "()"),
-            ('[', "[]"),
-            ('{', "{}"),
-        ] {
+        for (open, want) in [('(', "()"), ('[', "[]"), ('{', "{}")] {
             let mut app = App::new(vec![]);
             app.handle_command(Command::InsertChar(open));
             assert_eq!(app.doc().rope.to_string(), want, "open {open}");
@@ -6763,9 +7148,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("t.rs");
         std::fs::write(&file, "\n").unwrap();
-        let cfg =
-            crate::config::from_str("[lsp]\nrust = \"cat\"\n[editor]\ncompletion_trigger = \"typing\"\n")
-                .unwrap();
+        let cfg = crate::config::from_str(
+            "[lsp]\nrust = \"cat\"\n[editor]\ncompletion_trigger = \"typing\"\n",
+        )
+        .unwrap();
         let mut app = App::new_with_config(vec![file.clone()], cfg);
         app.handle_command(Command::InsertChar('f'));
         assert!(
@@ -6795,7 +7181,10 @@ mod tests {
         assert!(app.pending_hint().unwrap().contains("char"));
         app.pending = Some(crate::keymap::Pending::Object);
         let h = app.pending_hint().unwrap();
-        assert!(h.contains('(') && h.contains('[') && h.contains('{'), "{h:?}");
+        assert!(
+            h.contains('(') && h.contains('[') && h.contains('{'),
+            "{h:?}"
+        );
     }
 
     #[test]
@@ -6811,7 +7200,10 @@ mod tests {
         let echo: String = (0..80)
             .map(|x| buf[(x, 23)].symbol().chars().next().unwrap_or(' '))
             .collect();
-        assert!(echo.contains("lazygit"), "echo lists goto options: {echo:?}");
+        assert!(
+            echo.contains("lazygit"),
+            "echo lists goto options: {echo:?}"
+        );
         assert!(echo.contains('d') && echo.contains('o'), "{echo:?}");
     }
 
@@ -7634,7 +8026,11 @@ mod tests {
         assert_eq!(app.esc_hint(), Some("Esc: cancel prompt"));
 
         app.prompt = None;
-        app.replace = Some(ReplaceFlow { next: 0, done: 0, a_armed: false });
+        app.replace = Some(ReplaceFlow {
+            next: 0,
+            done: 0,
+            a_armed: false,
+        });
         assert_eq!(app.esc_hint(), Some("Esc: stop replace walkthrough"));
 
         app.replace = None;
@@ -7744,7 +8140,8 @@ mod tests {
 
     #[test]
     fn sidebar_enter_on_file_opens_it_and_closes() {
-        let dir = std::env::temp_dir().join(format!("plat-sb-open-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-sb-open-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("picked.rs");
         std::fs::write(&file, "hello").unwrap();
@@ -7772,7 +8169,8 @@ mod tests {
 
     #[test]
     fn sidebar_enter_on_dir_toggles_expand_and_stays_open() {
-        let dir = std::env::temp_dir().join(format!("plat-sb-dir-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-sb-dir-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub").join("inner.rs"), "").unwrap();
 
@@ -7913,7 +8311,8 @@ mod tests {
 
     #[test]
     fn tree_sidebar_lists_root_level_until_expanded() {
-        let dir = std::env::temp_dir().join(format!("plat-tlazy-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-tlazy-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.rs"), "").unwrap();
         std::fs::write(dir.join("sub").join("b.rs"), "").unwrap();
@@ -7973,7 +8372,8 @@ mod tests {
 
     #[test]
     fn tree_expand_twice_does_not_rescan_deleted_child() {
-        let dir = std::env::temp_dir().join(format!("plat-ttwice-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-ttwice-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub").join("b.rs"), "").unwrap();
 
@@ -7997,7 +8397,8 @@ mod tests {
 
     #[test]
     fn tree_expand_symlink_loop_lists_dir_but_no_children() {
-        let dir = std::env::temp_dir().join(format!("plat-tloop-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-tloop-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("inner")).unwrap();
         std::os::unix::fs::symlink(&dir, dir.join("inner").join("back_link")).unwrap();
 
@@ -8048,7 +8449,8 @@ mod tests {
 
     #[test]
     fn tree_reopen_restores_expansions_and_cursor() {
-        let dir = std::env::temp_dir().join(format!("plat-treopen-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-treopen-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.rs"), "x").unwrap();
         let child = dir.join("sub").join("b.rs");
@@ -8096,7 +8498,8 @@ mod tests {
 
     #[test]
     fn tree_reopen_after_reroot_starts_fresh() {
-        let dir = std::env::temp_dir().join(format!("plat-treroot-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-treroot-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub").join("b.rs"), "y").unwrap();
 
@@ -8118,7 +8521,8 @@ mod tests {
 
     #[test]
     fn picker_trip_keeps_tree_memory() {
-        let dir = std::env::temp_dir().join(format!("plat-tpickmem-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-tpickmem-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub").join("b.rs"), "y").unwrap();
 
@@ -8150,7 +8554,8 @@ mod tests {
 
     #[test]
     fn tree_refresh_rescans_scanned_dirs_and_keeps_cursor() {
-        let dir = std::env::temp_dir().join(format!("plat-trefresh-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-trefresh-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let file1 = dir.join("sub").join("a.rs");
         std::fs::write(&file1, "first").unwrap();
@@ -8190,7 +8595,8 @@ mod tests {
     fn enter_on_root_dot_moves_root_to_parent() {
         let _g = CD_LOCK.lock().unwrap();
         let start = std::env::current_dir().unwrap();
-        let outer = std::env::temp_dir().join(format!("plat-rootup-a-{:?}", std::thread::current().id()));
+        let outer =
+            std::env::temp_dir().join(format!("plat-rootup-a-{:?}", std::thread::current().id()));
         let inner = outer.join("in");
         std::fs::create_dir_all(&inner).unwrap();
         let outer = outer.canonicalize().unwrap();
@@ -8222,7 +8628,8 @@ mod tests {
     fn alt_enter_selects_dir_as_new_root() {
         let _g = CD_LOCK.lock().unwrap();
         let start = std::env::current_dir().unwrap();
-        let outer = std::env::temp_dir().join(format!("plat-setroot-{:?}", std::thread::current().id()));
+        let outer =
+            std::env::temp_dir().join(format!("plat-setroot-{:?}", std::thread::current().id()));
         let inner = outer.join("in");
         std::fs::create_dir_all(&inner).unwrap();
         let outer = outer.canonicalize().unwrap();
@@ -8331,7 +8738,8 @@ mod tests {
     #[test]
     #[ignore]
     fn typing_in_tree_mode_does_not_filter() {
-        let dir = std::env::temp_dir().join(format!("plat-sb-tree-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-sb-tree-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = App::new(vec![]);
         app.sidebar = Some(crate::sidebar::Sidebar::new_tree(
@@ -8402,7 +8810,11 @@ mod tests {
             let cmd = crate::keymap::lookup_with(&app.config.keys, app.mode, app.pending, &key)
                 .expect("Shift-Tab must route to a command");
             app.handle_command(cmd);
-            assert_eq!(app.doc().rope.to_string(), "alpha\n", "encoding {code:?} {modifiers:?}");
+            assert_eq!(
+                app.doc().rope.to_string(),
+                "alpha\n",
+                "encoding {code:?} {modifiers:?}"
+            );
         }
     }
 
@@ -8507,7 +8919,8 @@ mod tests {
 
     #[test]
     fn ctrl_r_rescans_and_keeps_cursor_by_path() {
-        let dir = std::env::temp_dir().join(format!("plat-t8-rescan-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-t8-rescan-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file1 = dir.join("a.rs");
         std::fs::write(&file1, "first").unwrap();
@@ -8543,7 +8956,8 @@ mod tests {
 
     #[test]
     fn ctrl_r_when_cursor_path_is_gone_lands_on_nearest_row() {
-        let dir = std::env::temp_dir().join(format!("plat-t8-gone-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-t8-gone-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file1 = dir.join("a.rs");
         let file2 = dir.join("b.rs");
@@ -8609,7 +9023,8 @@ mod tests {
 
     #[test]
     fn syntax_disabled_via_config_prevents_build() {
-        let dir = std::env::temp_dir().join(format!("plat-syntax-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-syntax-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let rs_file = dir.join("test.rs");
         std::fs::write(&rs_file, "fn main() {}").unwrap();
@@ -8634,7 +9049,8 @@ mod tests {
 
     #[test]
     fn buffer_cycling_wraps_both_ways() {
-        let dir = std::env::temp_dir().join(format!("plat-cycle-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-cycle-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.txt");
         let b = dir.join("b.txt");
@@ -8669,7 +9085,11 @@ mod tests {
         let cfg =
             crate::config::from_str("[editor]\nformat_on_save = true\n[lsp]\nrust = \"cat\"\n")
                 .unwrap();
-        let tmp = std::env::temp_dir().join(format!("fmt_test_{:?}_{}", std::thread::current().id(), name));
+        let tmp = std::env::temp_dir().join(format!(
+            "fmt_test_{:?}_{}",
+            std::thread::current().id(),
+            name
+        ));
         std::fs::create_dir_all(&tmp).ok();
         let path = tmp.join(name);
         std::fs::write(&path, content).unwrap();
@@ -8984,7 +9404,8 @@ mod tests {
     fn lsp_attach_no_spawn_when_disabled() {
         // [lsp] rust = false → command_for returns None → no server, no events, no panic
         let cfg = crate::config::from_str("[lsp]\nrust = false\n").unwrap();
-        let tmp = std::env::temp_dir().join(format!("plat-attach-{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("plat-attach-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let file = tmp.join("main.rs");
         std::fs::write(&file, "fn main() {}").unwrap();
@@ -9006,7 +9427,8 @@ mod tests {
     #[test]
     fn lsp_attach_no_spawn_unknown_lang() {
         let cfg = crate::config::Config::defaults();
-        let tmp = std::env::temp_dir().join(format!("plat-attach-unk-{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("plat-attach-unk-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let file = tmp.join("foo.xyz");
         std::fs::write(&file, "content").unwrap();
@@ -9020,7 +9442,8 @@ mod tests {
 
     #[test]
     fn edit_gen_bumps_on_reload() {
-        let tmp = std::env::temp_dir().join(format!("plat-reload-gen-{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("plat-reload-gen-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let file = tmp.join("r.txt");
         std::fs::write(&file, "v1").unwrap();
@@ -9037,7 +9460,8 @@ mod tests {
     fn diag_app(content: &str) -> App {
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("plat-diag-{:?}-{n}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-diag-{:?}-{n}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("test.rs");
         std::fs::write(&p, content).unwrap();
@@ -9134,12 +9558,7 @@ mod tests {
         }];
         app.handle_command(Command::OpenDiagnostics);
 
-        let label = app
-            .sidebar
-            .as_ref()
-            .unwrap()
-            .diagnostic_label(0)
-            .unwrap();
+        let label = app.sidebar.as_ref().unwrap().diagnostic_label(0).unwrap();
         assert!(label.contains("old"), "initial list has the old diag");
 
         let path = app.docs[0].path.clone().unwrap();
@@ -9251,7 +9670,8 @@ mod tests {
         // Two buffers → tab row; clamp must keep the cursor inside the rows
         // draw() actually renders (h - 2 - 1), not h - 2.
         let content: String = (0..200).map(|i| format!("line {i}\n")).collect();
-        let dir = std::env::temp_dir().join(format!("plat-scroll-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-scroll-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.txt");
         let b = dir.join("b.txt");
@@ -9311,7 +9731,10 @@ mod tests {
         use crate::config::{Config, LspServerCfg};
         // /bin/sleep answers the spawn (writes go to its stdin pipe) but never
         // replies — enough to exercise the open/reopen bookkeeping.
-        let dir = std::env::temp_dir().join(format!("plat-restart-lsp-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat-restart-lsp-{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("x.rs");
         std::fs::write(&p, "fn main() {}\n").unwrap();
@@ -9345,7 +9768,10 @@ mod tests {
 
     #[test]
     fn restart_lsp_on_unsupported_file_says_so() {
-        let dir = std::env::temp_dir().join(format!("plat-restart-none-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat-restart-none-{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("notes.txt");
         std::fs::write(&p, "hello").unwrap();
@@ -9360,12 +9786,13 @@ mod tests {
     fn missing_server_binary_notes_once_and_gates_retries() {
         // final review C-2: spec "no binary → one status note per language, never repeated"
         use crate::config::{Config, LspServerCfg};
-        let tmp = std::env::temp_dir().join(format!("spawnfail_{:?}_{}", std::thread::current().id(), {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        }));
+        let tmp =
+            std::env::temp_dir().join(format!("spawnfail_{:?}_{}", std::thread::current().id(), {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            }));
         std::fs::create_dir_all(&tmp).ok();
         let path = tmp.join("x.rs");
         std::fs::write(&path, "fn main() {}\n").unwrap();
@@ -9499,7 +9926,11 @@ mod ext_format_tests {
     }
 
     fn temp_py(name: &str, body: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plat_extfmt_{}_{:?}", name, std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat_extfmt_{}_{:?}",
+            name,
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join(name);
         std::fs::write(&f, body).unwrap();
@@ -9623,7 +10054,10 @@ mod ext_format_tests {
     #[test]
     fn no_formatting_entry_falls_through_to_lsp_path() {
         // ruby: no [formatting] entry AND no default LSP server -> today's hint unchanged
-        let dir = std::env::temp_dir().join(format!("plat_extfmt_fall_{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat_extfmt_fall_{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("x.rb");
         std::fs::write(&f, "puts 1\n").unwrap();
@@ -9650,7 +10084,10 @@ mod recent_tests {
     }
 
     fn setup(label: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("plat_recent_{label}_{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat_recent_{label}_{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         (dir.clone(), dir.join("recent.json"))
     }
@@ -9811,7 +10248,10 @@ mod completion_tests {
     fn completion_pump_filters_items_by_word_before_caret() {
         // gopls/rust-analyzer deliberately return their whole (unfiltered)
         // scope; the LSP contract says the CLIENT filters. Word at caret "hel".
-        let dir = std::env::temp_dir().join(format!("plat_compl_filter_{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat_compl_filter_{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("m.rs");
         std::fs::write(&f, "fn m(){ hel").unwrap();
@@ -9839,7 +10279,10 @@ mod completion_tests {
 
     #[test]
     fn completion_pump_keeps_all_items_when_no_word_at_caret() {
-        let dir = std::env::temp_dir().join(format!("plat_compl_noword_{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "plat_compl_noword_{:?}",
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("m.rs");
         std::fs::write(&f, "fn m(){ ").unwrap();
@@ -9871,6 +10314,7 @@ mod completion_tests {
                 kind_letter: 'f',
                 text_edit: None,
                 insert: "helper".into(),
+                snippet: false,
             }],
             sel: 0,
             doc_idx: 0,
@@ -9899,6 +10343,7 @@ mod completion_tests {
                 kind_letter: 'f',
                 text_edit: None,
                 insert: "ab".into(),
+                snippet: false,
             }],
             sel: 0,
             doc_idx: 0,
@@ -9936,9 +10381,9 @@ mod completion_tests {
             kind_letter: 't',
             text_edit: None,
             insert: label.to_string(),
+            snippet: false,
         }
     }
-
     fn bare_app() -> App {
         // unique per call: unit tests run in parallel threads and would race on a
         // shared tmp file (T7 added tests that touch the same dir)
@@ -9946,8 +10391,10 @@ mod completion_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let tmp =
-            std::env::temp_dir().join(format!("comp_test_{pid:?}_{nanos}", pid = std::thread::current().id()));
+        let tmp = std::env::temp_dir().join(format!(
+            "comp_test_{pid:?}_{nanos}",
+            pid = std::thread::current().id()
+        ));
         std::fs::create_dir_all(&tmp).ok();
         let path = tmp.join("x.rs");
         std::fs::write(&path, "fn main() {}\n").unwrap();
@@ -10061,7 +10508,12 @@ mod completion_tests {
         app.completion_pump();
         let menu = app.completion.as_ref().expect("menu should open");
         assert_eq!(menu.items.len(), 2);
-        assert_eq!(menu.items[1].insert, "beta(arg)");
+        assert_eq!(
+            menu.items[1].insert, "beta(${1:arg})",
+            "raw snippet kept; expanded on accept"
+        );
+        assert!(menu.items[1].snippet);
+        assert!(!menu.items[0].snippet);
     }
 
     #[test]
@@ -10075,6 +10527,7 @@ mod completion_tests {
             kind_letter: 't',
             text_edit: None,
             insert: "alpha_full".into(),
+            snippet: false,
         };
         app.completion = Some(CompMenu {
             items: vec![item],
@@ -10099,6 +10552,7 @@ mod completion_tests {
             kind_letter: '?',
             text_edit: Some((0, 0, 3, "gamma".into())),
             insert: "gamma".into(),
+            snippet: false,
         };
         app.completion = Some(CompMenu {
             items: vec![item],
@@ -10124,6 +10578,7 @@ mod completion_tests {
             kind_letter: 't',
             text_edit: None,
             insert: "X".into(),
+            snippet: false,
         };
         app.completion = Some(CompMenu {
             items: vec![item],
@@ -10147,7 +10602,11 @@ mod goto_tests {
     use super::*;
 
     fn make_app_with_file(name: &str, content: &str) -> (App, PathBuf) {
-        let tmp = std::env::temp_dir().join(format!("goto_test_{:?}_{}", std::thread::current().id(), name));
+        let tmp = std::env::temp_dir().join(format!(
+            "goto_test_{:?}_{}",
+            std::thread::current().id(),
+            name
+        ));
         std::fs::create_dir_all(&tmp).ok();
         let path = tmp.join(name);
         std::fs::write(&path, content).unwrap();
@@ -10182,18 +10641,23 @@ mod goto_tests {
     #[test]
     fn parse_locations_handles_all_lsp_shapes() {
         use serde_json::json;
-        let single =
-            App::parse_locations(&json!({"uri": "file:///a.rs", "range": {
+        let single = App::parse_locations(&json!({"uri": "file:///a.rs", "range": {
                 "start": {"line": 3, "character": 1}, "end": {"line": 3, "character": 2}}}));
         assert_eq!(single.len(), 1);
-        assert_eq!((single[0].0.as_str(), single[0].1, single[0].2), ("file:///a.rs", 3, 1));
+        assert_eq!(
+            (single[0].0.as_str(), single[0].1, single[0].2),
+            ("file:///a.rs", 3, 1)
+        );
 
         let arr = App::parse_locations(&json!([
             locs("file:///a.rs", 1, 0),
             locs("file:///b.rs", 2, 4),
         ]));
         assert_eq!(arr.len(), 2);
-        assert_eq!((arr[1].0.as_str(), arr[1].1, arr[1].2), ("file:///b.rs", 2, 4));
+        assert_eq!(
+            (arr[1].0.as_str(), arr[1].1, arr[1].2),
+            ("file:///b.rs", 2, 4)
+        );
 
         let links = App::parse_locations(&json!([{
             "targetUri": "file:///c.rs",
@@ -10201,7 +10665,10 @@ mod goto_tests {
             "targetSelectionRange": {"start": {"line": 7, "character": 2}, "end": {"line": 7, "character": 5}}
         }]));
         assert_eq!(links.len(), 1);
-        assert_eq!((links[0].0.as_str(), links[0].1, links[0].2), ("file:///c.rs", 7, 2));
+        assert_eq!(
+            (links[0].0.as_str(), links[0].1, links[0].2),
+            ("file:///c.rs", 7, 2)
+        );
 
         assert!(App::parse_locations(&serde_json::Value::Null).is_empty());
         assert!(App::parse_locations(&json!([])).is_empty());
@@ -10217,7 +10684,10 @@ mod goto_tests {
             serde_json::json!([locs(&uri, 0, 0), locs(&uri, 10, 4), locs(&uri, 20, 2)]),
         ));
         app.goto_pump();
-        let m = app.goto_menu.as_ref().expect("3 locations must open the picker");
+        let m = app
+            .goto_menu
+            .as_ref()
+            .expect("3 locations must open the picker");
         assert_eq!(m.items.len(), 3);
         assert_eq!(m.sel, 0);
         assert!(app.jump_stack.is_empty(), "no jump until the user picks");
@@ -10232,7 +10702,11 @@ mod goto_tests {
         app.last_responses
             .push((72, serde_json::json!([locs(&uri, 5, 0), locs(&uri, 10, 4)])));
         app.goto_pump();
-        assert_eq!(app.docs[0].rope.char_to_line(app.docs[0].cursor), 0, "no jump yet");
+        assert_eq!(
+            app.docs[0].rope.char_to_line(app.docs[0].cursor),
+            0,
+            "no jump yet"
+        );
 
         app.handle_goto_key(&key(crossterm::event::KeyCode::Tab));
         assert_eq!(app.goto_menu.as_ref().unwrap().sel, 1);
@@ -10267,7 +10741,10 @@ mod goto_tests {
         assert!(app.goto_menu.is_some());
         app.doc_mut().edit(0, "x", 0); // bumps edit_gen
         app.goto_pump();
-        assert!(app.goto_menu.is_none(), "typed-into doc must close the picker");
+        assert!(
+            app.goto_menu.is_none(),
+            "typed-into doc must close the picker"
+        );
     }
 
     #[test]
@@ -10371,7 +10848,8 @@ mod goto_tests {
 
     #[test]
     fn other_file_activates_open_buffer() {
-        let tmp = std::env::temp_dir().join(format!("goto_other_{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("goto_other_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).ok();
         let a = tmp.join("a.rs");
         let b = tmp.join("b.rs");
@@ -10395,7 +10873,8 @@ mod goto_tests {
 
     #[test]
     fn goto_new_buffer_opens_then_jump_back_returns() {
-        let tmp = std::env::temp_dir().join(format!("goto_newbuf_{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("goto_newbuf_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).ok();
         let a = tmp.join("a.rs");
         let c = tmp.join("c.rs");
@@ -10641,7 +11120,14 @@ mod palette_tests {
         for c in "match".chars() {
             app.handle_palette_key(&key(KeyCode::Char(c), KeyModifiers::NONE));
         }
-        assert!(app.palette_menu.as_ref().unwrap().rows.iter().any(|row| row.name == "%" || row.desc.contains("matching")));
+        assert!(
+            app.palette_menu
+                .as_ref()
+                .unwrap()
+                .rows
+                .iter()
+                .any(|row| row.name == "%" || row.desc.contains("matching"))
+        );
         app.handle_palette_key(&key(KeyCode::Esc, KeyModifiers::NONE));
         assert!(app.palette_menu.is_none());
 
@@ -10651,7 +11137,10 @@ mod palette_tests {
         }
         assert!(app.palette_menu.as_ref().unwrap().rows.is_empty());
         app.handle_palette_key(&key(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(app.palette_menu.is_none(), "empty help filter closes on Enter read-only");
+        assert!(
+            app.palette_menu.is_none(),
+            "empty help filter closes on Enter read-only"
+        );
     }
 
     #[test]
@@ -10665,15 +11154,21 @@ mod palette_tests {
         let menu = app.palette_menu.as_ref().unwrap();
         assert_eq!(menu.rows.first().map(|row| row.name.as_str()), Some("help"));
         app.handle_palette_key(&key(KeyCode::Enter, KeyModifiers::NONE));
-        assert!(matches!(
-            app.palette_menu.as_ref().map(|m| m.kind),
-            Some(PaletteKind::Help(HelpContext::Action))
-        ), "Enter on help palette row opens Help");
+        assert!(
+            matches!(
+                app.palette_menu.as_ref().map(|m| m.kind),
+                Some(PaletteKind::Help(HelpContext::Action))
+            ),
+            "Enter on help palette row opens Help"
+        );
     }
 
     #[test]
     fn palette_enter_runs_then_closes() {
-        let p = std::env::temp_dir().join(format!("plat-pal-save-{:?}.rs", std::thread::current().id()));
+        let p = std::env::temp_dir().join(format!(
+            "plat-pal-save-{:?}.rs",
+            std::thread::current().id()
+        ));
         std::fs::write(&p, "x\n").unwrap();
         let mut app = App::new(vec![p.clone()]);
         app.doc_mut().edit(0, "z", 0); // make dirty
@@ -10739,7 +11234,10 @@ mod palette_tests {
 
     #[test]
     fn palette_quit_on_dirty_opens_confirm() {
-        let p = std::env::temp_dir().join(format!("plat-pal-quit-{:?}.rs", std::thread::current().id()));
+        let p = std::env::temp_dir().join(format!(
+            "plat-pal-quit-{:?}.rs",
+            std::thread::current().id()
+        ));
         std::fs::write(&p, "x\n").unwrap();
         let mut app = App::new(vec![p.clone()]);
         app.doc_mut().edit(0, "z", 0); // make dirty
@@ -10840,7 +11338,9 @@ mod palette_tests {
     fn colon_cd_tilde_expands_home() {
         let _g = CD_LOCK.lock().unwrap();
         let start = std::env::current_dir().unwrap();
-        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap()).canonicalize().unwrap();
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap())
+            .canonicalize()
+            .unwrap();
         let mut app = App::new(vec![]);
         colon_cmd(&mut app, "cd ~");
         assert_eq!(
@@ -11025,7 +11525,8 @@ mod mouse_tests {
 
     #[test]
     fn sidebar_row_click_opens_file() {
-        let dir = std::env::temp_dir().join(format!("plat-mouse-open-{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat-mouse-open-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("picked.rs");
         std::fs::write(&file, "hello").unwrap();
@@ -11153,7 +11654,10 @@ mod mouse_tests {
         let g = crate::render::popup_geom(a, &app, menu);
         assert!(g.show_n > 0);
         click(&mut app, g.x0 + 1, g.y0 + 2, K);
-        assert!(app.palette_menu.is_none(), "inside Help row closes without executing");
+        assert!(
+            app.palette_menu.is_none(),
+            "inside Help row closes without executing"
+        );
         assert_eq!(app.mode, Mode::Action);
         assert!(!app.quit);
 
@@ -11360,7 +11864,11 @@ mod new_file_tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn dir(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("plat-new-{:?}-{}", std::thread::current().id(), tag));
+        let d = std::env::temp_dir().join(format!(
+            "plat-new-{:?}-{}",
+            std::thread::current().id(),
+            tag
+        ));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -11466,7 +11974,8 @@ mod search_tests {
     use crate::sidebar::SidebarMode;
 
     fn temp_project(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plat_srch_{tag}_{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat_srch_{tag}_{:?}", std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), "first\nneedle alpha\nlast\n").unwrap();
@@ -11684,7 +12193,10 @@ mod preview_tests {
         }
         app.handle_command(Command::PromptSubmit);
 
-        let sb = app.sidebar.as_ref().expect(":diagnostics opens the sidebar");
+        let sb = app
+            .sidebar
+            .as_ref()
+            .expect(":diagnostics opens the sidebar");
         assert_eq!(sb.mode, SidebarMode::Diagnostics);
         assert_eq!(sb.visible_count(), 1);
     }
@@ -11788,7 +12300,8 @@ mod code_action_tests {
 
     #[test]
     fn close_active_purges_code_action_state() {
-        let dir = std::env::temp_dir().join(format!("plat_ca_close_{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat_ca_close_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a9.rs");
         let b = dir.join("b9.rs");
@@ -11837,7 +12350,8 @@ mod code_action_tests {
 
     #[test]
     fn code_action_pump_builds_menu_and_enter_applies_multi_doc() {
-        let dir = std::env::temp_dir().join(format!("plat_ca_multi_{:?}", std::thread::current().id()));
+        let dir =
+            std::env::temp_dir().join(format!("plat_ca_multi_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.rs");
         let b = dir.join("b.rs"); // NOT open in plat
@@ -12104,14 +12618,21 @@ mod terminal_tests {
             crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
             crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left),
         ] {
-            app.handle_mouse(80, 24, &crossterm::event::MouseEvent {
-                kind,
-                column: 0,
-                row: 0,
-                modifiers: KeyModifiers::NONE,
-            });
+            app.handle_mouse(
+                80,
+                24,
+                &crossterm::event::MouseEvent {
+                    kind,
+                    column: 0,
+                    row: 0,
+                    modifiers: KeyModifiers::NONE,
+                },
+            );
         }
-        assert!(app.palette_menu.is_none(), "outside Help click dismisses palette before prompt");
+        assert!(
+            app.palette_menu.is_none(),
+            "outside Help click dismisses palette before prompt"
+        );
         assert!(app.prompt.is_some(), "prompt remains open under Help");
     }
 
@@ -12363,12 +12884,17 @@ mod hover_rename_tests {
     use serde_json::json;
 
     fn tmp_dir(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("plat_hr_{}_{:?}_{}", tag, std::thread::current().id(), {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        }));
+        let d = std::env::temp_dir().join(format!(
+            "plat_hr_{}_{:?}_{}",
+            tag,
+            std::thread::current().id(),
+            {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            }
+        ));
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -12716,7 +13242,8 @@ mod hover_rename_tests {
     #[test]
     fn save_pushes_saved_toast() {
         let cfg = crate::config::from_str("[lsp]\nrust = false\n").unwrap();
-        let tmp = std::env::temp_dir().join(format!("toast_save_{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("toast_save_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let file = tmp.join("t.txt");
         std::fs::write(&file, "x\n").unwrap();
@@ -12729,7 +13256,8 @@ mod hover_rename_tests {
     #[test]
     fn reload_doc_pushes_reloaded_toast() {
         let cfg = crate::config::from_str("[lsp]\nrust = false\n").unwrap();
-        let tmp = std::env::temp_dir().join(format!("toast_reload_{:?}", std::thread::current().id()));
+        let tmp =
+            std::env::temp_dir().join(format!("toast_reload_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let file = tmp.join("t.txt");
         std::fs::write(&file, "on disk\n").unwrap();
@@ -12740,5 +13268,168 @@ mod hover_rename_tests {
             "silent reload should surface a toast"
         );
         std::fs::remove_dir_all(&tmp).ok();
+    }
+}
+
+#[cfg(test)]
+mod snippet_session_tests {
+    use super::*;
+    use crate::keymap::Command;
+
+    fn snippet_app() -> App {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!(
+            "snip_test_{pid:?}_{nanos}",
+            pid = std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&tmp).ok();
+        let path = tmp.join("x.rs");
+        std::fs::write(&path, "").unwrap();
+        App::new(vec![path])
+    }
+
+    fn accept_snippet(app: &mut App, snippet: &str) {
+        app.completion = Some(CompMenu {
+            items: vec![CompItem {
+                label: "snip".into(),
+                kind_letter: 's',
+                text_edit: None,
+                insert: snippet.into(),
+                snippet: true,
+            }],
+            sel: 0,
+            doc_idx: 0,
+            edit_gen: app.docs[0].edit_gen,
+        });
+        app.accept_completion();
+    }
+
+    /// Raw (anchor, head) of the doc's first selection: empty stops
+    /// (anchor == head) have no range(), so Selection::range() can't be used.
+    fn sel(app: &App) -> Option<(usize, usize)> {
+        app.docs[0].selections.first().map(|s| (s.anchor, s.head))
+    }
+
+    #[test]
+    fn accept_snippet_starts_session_at_first_stop() {
+        let mut app = snippet_app();
+        accept_snippet(&mut app, "beta(${1:arg})");
+        assert_eq!(app.doc().rope.to_string(), "beta(arg)");
+        let s = app
+            .snippet_session
+            .as_ref()
+            .expect("session active after accepting a snippet");
+        assert_eq!(s.current, 0);
+        assert_eq!(s.stops.len(), 2, "placeholder stop + implicit final $0");
+        assert_eq!(
+            sel(&app),
+            Some((5, 8)),
+            "first stop selected as visual indication"
+        );
+        assert_eq!(app.doc().cursor, 5);
+    }
+
+    #[test]
+    fn tab_walks_stops_and_past_final_ends_session() {
+        let mut app = snippet_app();
+        accept_snippet(&mut app, "$1-$2");
+        assert_eq!(app.doc().rope.to_string(), "-");
+        assert_eq!(sel(&app), Some((0, 0)));
+        app.handle_command(Command::Indent);
+        assert_eq!(app.snippet_session.as_ref().unwrap().current, 1);
+        assert_eq!(app.doc().cursor, 1);
+        app.handle_command(Command::Indent);
+        assert_eq!(app.snippet_session.as_ref().unwrap().current, 2);
+        app.handle_command(Command::Indent); // past the final stop: session over
+        assert!(app.snippet_session.is_none());
+        assert!(app.docs[0].selections.is_empty());
+        assert_eq!(app.doc().rope.to_string(), "-");
+        // Tab is back to plain indenting
+        app.handle_command(Command::Indent);
+        assert_eq!(
+            app.doc().rope.to_string(),
+            format!("-{}", " ".repeat(app.config.editor.indent_width as usize))
+        );
+    }
+
+    #[test]
+    fn typing_then_tab_syncs_mirrors() {
+        let mut app = snippet_app();
+        accept_snippet(&mut app, "${1:a} $1");
+        assert_eq!(app.doc().rope.to_string(), "a a");
+        app.handle_command(Command::InsertChar('z')); // replaces the selected placeholder
+        assert_eq!(app.doc().rope.to_string(), "z a");
+        app.handle_command(Command::Indent); // settle copies typed text to the mirror
+        assert_eq!(app.doc().rope.to_string(), "z z");
+    }
+
+    #[test]
+    fn stop_offsets_shift_when_typed_text_changes_length() {
+        let mut app = snippet_app();
+        accept_snippet(&mut app, "${1:ab}$2");
+        // stop 1 (0,2), stop 2 (2,2), $0 (2,2)
+        app.handle_command(Command::InsertChar('x')); // replaces "ab" with "x"
+        app.handle_command(Command::InsertChar('y')); // "xy"
+        assert_eq!(app.doc().rope.to_string(), "xy");
+        app.handle_command(Command::Indent);
+        let s = app.snippet_session.as_ref().unwrap();
+        assert_eq!(s.current, 1);
+        assert_eq!(s.stops[1].start, 2, "stop 2 shifted by typed length");
+        app.handle_command(Command::InsertChar('q'));
+        assert_eq!(app.doc().rope.to_string(), "xyq");
+    }
+
+    #[test]
+    fn shift_tab_returns_to_previous_stop() {
+        let mut app = snippet_app();
+        accept_snippet(&mut app, "$1-$2");
+        app.handle_command(Command::Indent);
+        app.handle_command(Command::Outdent);
+        assert_eq!(app.snippet_session.as_ref().unwrap().current, 0);
+        app.handle_command(Command::Outdent); // before the first stop: ends session
+        assert!(app.snippet_session.is_none());
+        assert_eq!(app.doc().rope.to_string(), "-", "no outdent side effect");
+    }
+
+    #[test]
+    fn esc_ends_snippet_session() {
+        let mut app = snippet_app();
+        accept_snippet(&mut app, "$1-x");
+        assert!(app.snippet_session.is_some());
+        app.mode = Mode::Edit;
+        app.handle_command(Command::EnterActionMode);
+        assert!(app.snippet_session.is_none());
+        assert!(app.docs[0].selections.is_empty());
+    }
+
+    #[test]
+    fn snippet_textedit_newtext_is_expanded() {
+        let mut app = snippet_app();
+        app.docs[0].rope = ropey::Rope::from_str("alpha");
+        app.docs[0].cursor = 5;
+        app.completion = Some(CompMenu {
+            items: vec![CompItem {
+                label: "snip".into(),
+                kind_letter: 's',
+                text_edit: Some((0, 0, 5, "${1:x}y".into())),
+                insert: "snip".into(),
+                snippet: true,
+            }],
+            sel: 0,
+            doc_idx: 0,
+            edit_gen: app.docs[0].edit_gen,
+        });
+        app.accept_completion();
+        assert_eq!(
+            app.doc().rope.to_string(),
+            "xy",
+            "snippet newText expanded, not raw"
+        );
+        let s = app.snippet_session.as_ref().unwrap();
+        assert_eq!(s.stops[0].start, 0);
+        assert_eq!(sel(&app), Some((0, 1)));
     }
 }
