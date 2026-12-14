@@ -17,6 +17,7 @@ pub mod sidebar;
 pub mod syntax;
 pub mod terminal;
 pub mod theme;
+pub mod toast;
 pub mod tree;
 pub mod undo;
 pub mod watch;
@@ -141,6 +142,7 @@ pub fn run() {
         }
         app.git_pane_pump();
         app.search_pump(std::time::Instant::now());
+        app.toast_pump(std::time::Instant::now());
         let _ = terminal.draw(|f| render::draw(f, &app));
         let shape = match app.mode {
             app::Mode::Edit => crossterm::cursor::SetCursorStyle::SteadyBar,
