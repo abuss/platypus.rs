@@ -180,7 +180,8 @@ Find is a **regex** with live underline preview; a broken pattern keeps the
 last good matches and shows the error. With a replacement set, plat walks
 matches one at a time and names pattern → replacement, the match position,
 and progress in the echo line: `y` replace+next · `n` skip · `a` replace all
-(one undo step) · `e` replace one and stop. Completion points at the configured
+(press twice: first shows the remaining-match count, second applies; any
+other key disarms) · `e` replace one and stop. Completion points at the configured
 undo key. `$1` / `${name}` expand capture groups; `$$` is a literal `$`.
 
 ### Popup menus

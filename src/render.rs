@@ -2916,7 +2916,7 @@ mod tests {
         p.replace = "bbbbbbbbbbbbbbbbbbbbbbbb".into();
         p.field = PromptField::Replace;
         app.prompt = Some(p);
-        app.replace = Some(crate::app::ReplaceFlow { next: 0, done: 0 });
+        app.replace = Some(crate::app::ReplaceFlow { next: 0, done: 0, a_armed: false });
         app.status = Some((
             "replace 'aaaaaaaaaaaaaaaaaaaaaaaa' → 'bbbbbbbbbbbbbbbbbbbbbbbb' at 1:1? [0 done, 2 left] (y/n, a=all, e=stop, Esc)".into(),
             false,
@@ -3310,7 +3310,7 @@ mod tests {
         p.replace = "bar".into();
         p.field = PromptField::Replace;
         app.prompt = Some(p);
-        app.replace = Some(crate::app::ReplaceFlow { next: 0, done: 0 });
+        app.replace = Some(crate::app::ReplaceFlow { next: 0, done: 0, a_armed: false });
         app.status = Some((
             "replace 'foo' → 'bar' at 1:1? [0 done, 2 left] (y/n, a=all, e=stop, Esc)".into(),
             false,
