@@ -363,6 +363,8 @@ fn brief(s: &str) -> String {
 pub struct ReplaceFlow {
     pub next: usize,
     pub done: usize,
+    /// replace-all is two-step: first `a` arms with a count, second applies (#96).
+    pub a_armed: bool,
 }
 
 /// Per-path LSP sync tracking: what generation we last sent, version counter, and
@@ -3840,6 +3842,12 @@ impl App {
             .as_ref()
             .map(|p| p.replace.clone())
             .unwrap_or_default();
+        // any key other than a second `a` disarms the replace-all (#96)
+        if key != 'a'
+            && let Some(f) = self.replace.as_mut()
+        {
+            f.a_armed = false;
+        }
         match key {
             'n' => {
                 let s = self.doc().search_matches[idx].0;
@@ -3870,6 +3878,18 @@ impl App {
             }
             'a' => {
                 let start = self.doc().search_matches[idx].0;
+                let left = self
+                    .doc()
+                    .search_matches
+                    .iter()
+                    .filter(|(s, _)| *s >= start)
+                    .count();
+                let flow = self.replace.as_mut().unwrap();
+                if !flow.a_armed {
+                    flow.a_armed = true;
+                    self.status = Some((format!("a again: replace {left} remaining matches"), false));
+                    return;
+                }
                 let n = match self.doc_mut().replace_all_from(start, &repl) {
                     Ok(n) => n,
                     Err(err) => {
@@ -3878,6 +3898,8 @@ impl App {
                     }
                 };
                 self.replace.as_mut().unwrap().done += n;
+                let done = self.replace.as_ref().unwrap().done;
+                self.toast(format!("{done} replaced"));
                 let term = self.doc().search.clone().unwrap_or_default();
                 self.doc_mut().set_search(&term).ok(); // stale offsets kill the next n/N
                 self.highlight_flow_match(); // re-anchor or clear the flow's selection
@@ -3939,7 +3961,7 @@ impl App {
         self.status = Some((
             format!(
                 "replace '{}' → '{}' at {row}:{col}? [{done} done, {left} left] \
-                 (y/n, a=all, e=stop, Esc)",
+                 (y/n, a=all twice, e=stop, Esc)",
                 brief(&pattern),
                 brief(&replacement)
             ),
@@ -4051,7 +4073,7 @@ impl App {
                                 {
                                     self.search_history.push(p.line.clone());
                                 }
-                                self.replace = Some(ReplaceFlow { next: 0, done: 0 });
+                                self.replace = Some(ReplaceFlow { next: 0, done: 0, a_armed: false });
                                 self.prompt = Some(p);
                                 self.highlight_flow_match();
                             }
@@ -6520,6 +6542,68 @@ mod tests {
     }
 
     #[test]
+    fn replace_a_arms_with_count_then_applies() {
+        use ropey::Rope;
+        let mut app = App::new(vec![]);
+        app.doc_mut().rope = Rope::from_str("foo foo foo");
+        app.handle_command(Command::Find);
+        for c in "foo".chars() {
+            app.handle_command(Command::PromptChar(c));
+        }
+        app.handle_command(Command::PromptCycle);
+        for c in "bar".chars() {
+            app.handle_command(Command::PromptChar(c));
+        }
+        app.handle_command(Command::PromptSubmit);
+        app.handle_command(Command::PromptChar('a')); // first press: arm only
+        assert_eq!(
+            app.doc().rope.to_string(),
+            "foo foo foo",
+            "first a must not touch the buffer"
+        );
+        let (msg, _) = app.status.clone().unwrap();
+        assert!(msg.contains("3"), "arming names how many: {msg:?}");
+        assert!(msg.contains('a'), "arming re-offers the key: {msg:?}");
+        app.handle_command(Command::PromptChar('a')); // second press: apply
+        assert_eq!(app.doc().rope.to_string(), "bar bar bar");
+        assert!(app.replace.is_none() && app.prompt.is_none(), "flow ended");
+        assert_eq!(app.status.clone().unwrap().0, "3 replaced (C-z to undo)");
+        assert!(
+            app.toasts.iter().any(|t| t.text.contains("3 replaced")),
+            "replace-all gets a toast"
+        );
+        app.handle_command(Command::Undo);
+        assert_eq!(
+            app.doc().rope.to_string(),
+            "foo foo foo",
+            "all in one undo step"
+        );
+    }
+
+    #[test]
+    fn replace_a_disarms_on_any_other_key() {
+        use ropey::Rope;
+        let mut app = App::new(vec![]);
+        app.doc_mut().rope = Rope::from_str("foo foo foo");
+        app.handle_command(Command::Find);
+        for c in "foo".chars() {
+            app.handle_command(Command::PromptChar(c));
+        }
+        app.handle_command(Command::PromptCycle);
+        app.handle_command(Command::PromptChar('b'));
+        app.handle_command(Command::PromptSubmit);
+        app.handle_command(Command::PromptChar('a')); // arm
+        app.handle_command(Command::PromptChar('y')); // any other key replaces one + disarms
+        assert_eq!(app.doc().rope.to_string(), "b foo foo", "only one replaced");
+        app.handle_command(Command::PromptChar('a')); // arms again, does not apply
+        assert_eq!(
+            app.doc().rope.to_string(),
+            "b foo foo",
+            "a after disarm must not apply"
+        );
+    }
+
+    #[test]
     fn replace_a_finishes_all_remaining_in_one_undo_step() {
         use ropey::Rope;
         let mut app = App::new(vec![]);
@@ -6534,7 +6618,8 @@ mod tests {
         }
         app.handle_command(Command::PromptSubmit);
         app.handle_command(Command::PromptChar('y')); // first one stepped
-        app.handle_command(Command::PromptChar('a')); // rest in one batch
+        app.handle_command(Command::PromptChar('a')); // arm the batch
+        app.handle_command(Command::PromptChar('a')); // second press: rest in one batch
         assert_eq!(app.doc().rope.to_string(), "bar bar bar");
         assert!(app.replace.is_none() && app.prompt.is_none());
         app.handle_command(Command::Undo);
@@ -6683,7 +6768,8 @@ mod tests {
         app.handle_command(Command::PromptCycle);
         app.handle_command(Command::PromptChar('b'));
         app.handle_command(Command::PromptSubmit);
-        app.handle_command(Command::PromptChar('a'));
+        app.handle_command(Command::PromptChar('a')); // arm
+        app.handle_command(Command::PromptChar('a')); // apply
         assert_eq!(app.doc().rope.to_string(), "bXbXb");
         app.handle_command(Command::FindNext);
         assert!(
@@ -7254,7 +7340,7 @@ mod tests {
         assert_eq!(app.esc_hint(), Some("Esc: cancel prompt"));
 
         app.prompt = None;
-        app.replace = Some(ReplaceFlow { next: 0, done: 0 });
+        app.replace = Some(ReplaceFlow { next: 0, done: 0, a_armed: false });
         assert_eq!(app.esc_hint(), Some("Esc: stop replace walkthrough"));
 
         app.replace = None;

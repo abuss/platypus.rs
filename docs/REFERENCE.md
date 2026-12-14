@@ -180,7 +180,8 @@ Find is a **regex** with live underline preview; a broken pattern keeps the
 last good matches and shows the error. With a replacement set, plat walks
 matches one at a time and names pattern → replacement, the match position,
 and progress in the echo line: `y` replace+next · `n` skip · `a` replace all
-(one undo step) · `e` replace one and stop. Completion points at the configured
+(press twice: first shows the remaining-match count, second applies; any
+other key disarms) · `e` replace one and stop. Completion points at the configured
 undo key. `$1` / `${name}` expand capture groups; `$$` is a literal `$`.
 
 ### Popup menus
@@ -512,10 +513,13 @@ not theme roles.
 
 ### Search & replace
 
-`/` find prompt (regex, live underlines), `n`/`N` cycle. `Tab` to the
-replacement field → match-by-match walk (`y`/`n`/`a`/`e` above) with pattern →
-replacement and progress in the echo line, plus the configured undo key on
-completion. `$1` / `${name}` capture-group expansion in the replacement,
+`/` find prompt (regex, live underlines), `n`/`N` cycle. To replace: type
+the pattern, `Tab` **before** Enter to switch to the replacement field, type
+the replacement, then Enter → match-by-match walk (`y`/`n`/`a`/`e` above)
+with pattern → replacement and progress in the echo line, plus the
+configured undo key on completion. Enter with the replacement field still
+empty is just a plain find — no replace options appear.
+`$1` / `${name}` capture-group expansion in the replacement,
 `$$` literal `$`.
 
 ### Bracket pairs

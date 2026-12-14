@@ -304,7 +304,8 @@ fn regex_replace_walkthrough_end_to_end() {
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE); // walkthrough starts
     assert!(app.replace.is_some());
     press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE); // first date only
-    press(&mut app, KeyCode::Char('a'), KeyModifiers::NONE); // rest in one batch
+    press(&mut app, KeyCode::Char('a'), KeyModifiers::NONE); // arm: shows remaining count
+    press(&mut app, KeyCode::Char('a'), KeyModifiers::NONE); // second press: rest in one batch
     assert_eq!(
         app.doc().rope.to_string(),
         "due 03/2026/11 and 04/2026/11\n"
