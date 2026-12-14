@@ -18,6 +18,8 @@ pub enum KeyOwner {
     Completion,
     /// Code action dropdown (keyboard-only, like Completion).
     CodeActions,
+    /// Multi-location goto picker (#78), same keyboard as Completion.
+    Goto,
     /// LSP hover popup: the next key (or click) closes it, like the menus (#10).
     Hover,
     Terminal,
@@ -141,6 +143,8 @@ pub struct App {
     pub pending_ext_format: Option<ExtFormatPending>,
     /// Active code action menu, if any.
     pub code_actions: Option<ActionMenu>,
+    /// Multi-location goto picker (#78): definition/... responses with >1 hit.
+    pub goto_menu: Option<GotoMenu>,
     /// Pending code action request: (request_id, doc_path, edit_gen_at_request).
     /// Stale generation → response dropped, same guard as format/completion.
     pub pending_code_action: Option<(u64, PathBuf, u64)>,
@@ -276,6 +280,26 @@ pub struct ActionMenu {
     /// edit_gen of the doc when the menu was opened
     pub edit_gen: u64,
 }
+/// A single jump target from a multi-location LSP response (#78).
+#[derive(Debug, Clone)]
+pub struct GotoLoc {
+    pub path: PathBuf,
+    /// 0-based line / utf16 column as sent by the server.
+    pub line: usize,
+    pub col_utf16: usize,
+}
+
+/// Active goto-location dropdown menu (#78), same contract as ActionMenu.
+#[derive(Debug, Clone)]
+pub struct GotoMenu {
+    pub items: Vec<GotoLoc>,
+    pub sel: usize,
+    /// Which doc this menu belongs to (index into docs at open time)
+    pub doc_idx: usize,
+    /// edit_gen of the doc when the menu was opened
+    pub edit_gen: u64,
+}
+
 /// LSP hover popup (issue #10): pre-flattened, markdown-lite'd, wrapped lines.
 #[derive(Debug, Clone)]
 pub struct HoverPopup {
@@ -507,6 +531,7 @@ impl App {
             pending_format: None,
             pending_ext_format: None,
             code_actions: None,
+            goto_menu: None,
             pending_code_action: None,
             hover: None,
             pending_hover: None,
@@ -2179,6 +2204,17 @@ impl App {
 
     /// Consume pending goto response from last_responses and apply.
     fn goto_pump(&mut self) {
+        // Close stale picker: the doc was edited since it opened (menu precedent).
+        if let Some(ref m) = self.goto_menu {
+            if self
+                .docs
+                .get(m.doc_idx)
+                .map(|d| d.edit_gen != m.edit_gen)
+                .unwrap_or(true)
+            {
+                self.goto_menu = None;
+            }
+        }
         let Some((req_id, path)) = self.pending_goto.clone() else {
             return;
         };
@@ -2190,13 +2226,15 @@ impl App {
         self.pending_goto = None;
 
         // Parse as GotoDefinitionResponse: Location | Array | LocationLink | null
-        let loc = Self::parse_first_location(&result);
+        let locs = Self::parse_locations(&result);
 
-        match loc {
-            None => {
+        match locs.len() {
+            0 => {
                 self.status = Some(("no definition found".into(), false));
             }
-            Some((target_uri, target_line, target_char_utf16, extra_count)) => {
+            1 => {
+                // Single hit: jump straight there, as always.
+                let (target_uri, target_line, target_char_utf16) = &locs[0];
                 // Decode uri → path (shared codec, review I-1)
                 let target_path = crate::lsp::uri_to_path(target_uri.as_str());
                 // Push current position onto jump stack
@@ -2208,55 +2246,128 @@ impl App {
                 self.jump_stack.push_back((cur_path, cur_cursor));
 
                 // Apply navigation
-                self.apply_goto_location(target_path, target_line, target_char_utf16);
+                self.apply_goto_location(target_path, *target_line, *target_char_utf16);
+            }
+            // #78: several hits → picker; jump happens on Enter.
+            _ => {
+                let doc_idx = self.active;
+                let edit_gen = self.docs[doc_idx].edit_gen;
+                self.goto_menu = Some(GotoMenu {
+                    items: locs
+                        .into_iter()
+                        .map(|(uri, line, ch)| GotoLoc {
+                            path: crate::lsp::uri_to_path(uri.as_str()),
+                            line,
+                            col_utf16: ch,
+                        })
+                        .collect(),
+                    sel: 0,
+                    doc_idx,
+                    edit_gen,
+                });
+            }
+        }
+    }
 
-                if extra_count > 0 {
-                    self.status = Some((
-                        format!("{extra_count} more locations (list in phase 2)"),
-                        false,
-                    ));
+    /// Parse a GotoDefinitionResponse Value → Vec<(uri, line, char_utf16)>:
+    /// single Location, Location[], LocationLink[], null/empty → the list of hits.
+    fn parse_locations(val: &serde_json::Value) -> Vec<(String, usize, usize)> {
+        use serde_json::Value;
+        let loc = |v: &Value| -> Option<(String, usize, usize)> {
+            // Location: has "uri"
+            if let Some(uri) = v["uri"].as_str() {
+                let line = v["range"]["start"]["line"].as_u64().unwrap_or(0) as usize;
+                let ch = v["range"]["start"]["character"].as_u64().unwrap_or(0) as usize;
+                return Some((uri.to_string(), line, ch));
+            }
+            // LocationLink: has "targetUri"
+            if let Some(uri) = v["targetUri"].as_str() {
+                let line = v["targetSelectionRange"]["start"]["line"]
+                    .as_u64()
+                    .unwrap_or(0) as usize;
+                let ch = v["targetSelectionRange"]["start"]["character"]
+                    .as_u64()
+                    .unwrap_or(0) as usize;
+                return Some((uri.to_string(), line, ch));
+            }
+            None
+        };
+        if val.is_null() {
+            return Vec::new();
+        }
+        if let Value::Array(arr) = val {
+            return arr.iter().filter_map(loc).collect();
+        }
+        loc(val).into_iter().collect()
+    }
+
+    /// Keyboard for the goto picker (#78) — same contract as the code-action menu.
+    pub fn handle_goto_key(&mut self, key: &crossterm::event::KeyEvent) {
+        use crossterm::event::KeyCode;
+        let n = self.goto_menu.as_ref().map(|m| m.items.len()).unwrap_or(0);
+        match key.code {
+            KeyCode::Tab | KeyCode::Down
+                if !key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                if let Some(ref mut menu) = self.goto_menu {
+                    menu.sel = (menu.sel + 1) % n;
+                }
+            }
+            KeyCode::BackTab
+            | KeyCode::Up
+            | KeyCode::Tab
+                if key.modifiers.contains(crossterm::event::KeyModifiers::SHIFT) => {
+                if let Some(ref mut menu) = self.goto_menu {
+                    menu.sel = if menu.sel == 0 { n - 1 } else { menu.sel - 1 };
+                }
+            }
+            KeyCode::Enter => self.accept_goto(),
+            KeyCode::Esc => {
+                self.goto_menu = None;
+            }
+            _ => {
+                // Close the menu first, then route the key normally
+                // (same contract as handle_code_action_key).
+                self.goto_menu = None;
+                let cmd = if self.sidebar.is_some() {
+                    crate::keymap::lookup_sidebar(key)
+                } else {
+                    crate::keymap::lookup_with(&self.config.keys, self.mode, self.pending, key)
+                };
+                if let Some(cmd) = cmd {
+                    self.handle_command(cmd);
                 }
             }
         }
     }
 
-    /// Parse a GotoDefinitionResponse Value → Option<(uri, line, char_utf16, extra_count)>
-    fn parse_first_location(val: &serde_json::Value) -> Option<(String, usize, usize, usize)> {
-        use serde_json::Value;
-        if val.is_null() {
-            return None;
+    /// Jump to the picked location; current position goes on the jump stack.
+    fn accept_goto(&mut self) {
+        let Some(menu) = self.goto_menu.take() else {
+            return;
+        };
+        // Staleness backstop (pump usually closes first): typed-into doc → drop.
+        if self
+            .docs
+            .get(menu.doc_idx)
+            .map(|d| d.edit_gen != menu.edit_gen)
+            .unwrap_or(true)
+        {
+            return;
         }
-        // Single Location: has "uri" and "range"
-        if let Some(uri) = val["uri"].as_str() {
-            let line = val["range"]["start"]["line"].as_u64().unwrap_or(0) as usize;
-            let ch = val["range"]["start"]["character"].as_u64().unwrap_or(0) as usize;
-            return Some((uri.to_string(), line, ch, 0));
+        let Some(item) = menu.items.get(menu.sel) else {
+            return;
+        };
+        let cur_path = self
+            .docs
+            .get(menu.doc_idx)
+            .and_then(|d| d.path.clone())
+            .unwrap_or_default();
+        let cur_cursor = self.docs.get(menu.doc_idx).map(|d| d.cursor).unwrap_or(0);
+        if self.jump_stack.len() >= 50 {
+            self.jump_stack.pop_front();
         }
-        // Array of Location or LocationLink
-        if let Value::Array(arr) = val {
-            if arr.is_empty() {
-                return None;
-            }
-            let first = &arr[0];
-            let extra = arr.len() - 1;
-            // Location: has "uri"
-            if let Some(uri) = first["uri"].as_str() {
-                let line = first["range"]["start"]["line"].as_u64().unwrap_or(0) as usize;
-                let ch = first["range"]["start"]["character"].as_u64().unwrap_or(0) as usize;
-                return Some((uri.to_string(), line, ch, extra));
-            }
-            // LocationLink: has "targetUri"
-            if let Some(uri) = first["targetUri"].as_str() {
-                let line = first["targetSelectionRange"]["start"]["line"]
-                    .as_u64()
-                    .unwrap_or(0) as usize;
-                let ch = first["targetSelectionRange"]["start"]["character"]
-                    .as_u64()
-                    .unwrap_or(0) as usize;
-                return Some((uri.to_string(), line, ch, extra));
-            }
-        }
-        None
+        self.jump_stack.push_back((cur_path, cur_cursor));
+        self.apply_goto_location(item.path.clone(), item.line, item.col_utf16);
     }
 
     /// Navigate to target path+line+utf16col. Opens new buffer if needed.
@@ -3721,6 +3832,9 @@ impl App {
         if self.code_actions.is_some() {
             return Some("Esc: close code actions");
         }
+        if self.goto_menu.is_some() {
+            return Some("Esc: close goto list");
+        }
         if self.hover.is_some() {
             return Some("Esc: close hover");
         }
@@ -3781,6 +3895,9 @@ impl App {
         }
         if self.code_actions.is_some() {
             return KeyOwner::CodeActions;
+        }
+        if self.goto_menu.is_some() {
+            return KeyOwner::Goto;
         }
         if self.hover.is_some() {
             return KeyOwner::Hover;
@@ -10048,37 +10165,124 @@ mod goto_tests {
         })
     }
 
-    #[test]
-    fn parse_null_returns_none() {
-        assert!(App::parse_first_location(&serde_json::Value::Null).is_none());
+    // ---- #78: multi-location goto picker ----------------------------------
+
+    fn key(code: crossterm::event::KeyCode) -> crossterm::event::KeyEvent {
+        crossterm::event::KeyEvent::new(code, crossterm::event::KeyModifiers::NONE)
+    }
+
+    fn locs(uri: &str, line: u64, ch: u64) -> serde_json::Value {
+        serde_json::json!({
+            "uri": uri,
+            "range": {"start": {"line": line, "character": ch},
+                      "end": {"line": line, "character": ch}}
+        })
     }
 
     #[test]
-    fn parse_single_location() {
-        let v = loc_response("file:///foo/bar.rs", 5, 3);
-        let r = App::parse_first_location(&v).unwrap();
-        assert_eq!(r.0, "file:///foo/bar.rs");
-        assert_eq!(r.1, 5);
-        assert_eq!(r.2, 3);
-        assert_eq!(r.3, 0); // no extras
+    fn parse_locations_handles_all_lsp_shapes() {
+        use serde_json::json;
+        let single =
+            App::parse_locations(&json!({"uri": "file:///a.rs", "range": {
+                "start": {"line": 3, "character": 1}, "end": {"line": 3, "character": 2}}}));
+        assert_eq!(single.len(), 1);
+        assert_eq!((single[0].0.as_str(), single[0].1, single[0].2), ("file:///a.rs", 3, 1));
+
+        let arr = App::parse_locations(&json!([
+            locs("file:///a.rs", 1, 0),
+            locs("file:///b.rs", 2, 4),
+        ]));
+        assert_eq!(arr.len(), 2);
+        assert_eq!((arr[1].0.as_str(), arr[1].1, arr[1].2), ("file:///b.rs", 2, 4));
+
+        let links = App::parse_locations(&json!([{
+            "targetUri": "file:///c.rs",
+            "targetRange": {"start": {"line": 7, "character": 0}, "end": {"line": 7, "character": 9}},
+            "targetSelectionRange": {"start": {"line": 7, "character": 2}, "end": {"line": 7, "character": 5}}
+        }]));
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].0.as_str(), links[0].1, links[0].2), ("file:///c.rs", 7, 2));
+
+        assert!(App::parse_locations(&serde_json::Value::Null).is_empty());
+        assert!(App::parse_locations(&json!([])).is_empty());
     }
 
     #[test]
-    fn parse_array_first_plus_extra_count() {
-        let arr = serde_json::json!([
-            loc_response("file:///a.rs", 1, 0),
-            loc_response("file:///b.rs", 2, 0),
-            loc_response("file:///c.rs", 3, 0)
-        ]);
-        let r = App::parse_first_location(&arr).unwrap();
-        assert_eq!(r.0, "file:///a.rs");
-        assert_eq!(r.3, 2); // 2 extras
+    fn multi_location_response_opens_goto_picker() {
+        let (mut app, path) = make_app_with_file("multi.rs", "fn main() {}\n");
+        let uri = format!("file://{}", path.canonicalize().unwrap().display());
+        app.pending_goto = Some((71, path.clone()));
+        app.last_responses.push((
+            71,
+            serde_json::json!([locs(&uri, 0, 0), locs(&uri, 10, 4), locs(&uri, 20, 2)]),
+        ));
+        app.goto_pump();
+        let m = app.goto_menu.as_ref().expect("3 locations must open the picker");
+        assert_eq!(m.items.len(), 3);
+        assert_eq!(m.sel, 0);
+        assert!(app.jump_stack.is_empty(), "no jump until the user picks");
     }
 
     #[test]
-    fn parse_empty_array_returns_none() {
-        let arr = serde_json::json!([]);
-        assert!(App::parse_first_location(&arr).is_none());
+    fn goto_picker_tab_selects_enter_jumps_and_pushes_stack() {
+        let content: String = (0..30).map(|i| format!("line{i}\n")).collect();
+        let (mut app, path) = make_app_with_file("pick.rs", &content);
+        let uri = format!("file://{}", path.canonicalize().unwrap().display());
+        app.pending_goto = Some((72, path.clone()));
+        app.last_responses
+            .push((72, serde_json::json!([locs(&uri, 5, 0), locs(&uri, 10, 4)])));
+        app.goto_pump();
+        assert_eq!(app.docs[0].rope.char_to_line(app.docs[0].cursor), 0, "no jump yet");
+
+        app.handle_goto_key(&key(crossterm::event::KeyCode::Tab));
+        assert_eq!(app.goto_menu.as_ref().unwrap().sel, 1);
+        app.handle_goto_key(&key(crossterm::event::KeyCode::Enter));
+
+        assert!(app.goto_menu.is_none(), "picker closes after jump");
+        assert_eq!(app.jump_stack.len(), 1, "jump back must work afterwards");
+        assert_eq!(app.docs[0].rope.char_to_line(app.docs[0].cursor), 10);
+    }
+
+    #[test]
+    fn goto_picker_esc_closes_without_jump() {
+        let (mut app, path) = make_app_with_file("esc.rs", "fn main() {}\n");
+        let uri = format!("file://{}", path.canonicalize().unwrap().display());
+        app.pending_goto = Some((73, path.clone()));
+        app.last_responses
+            .push((73, serde_json::json!([locs(&uri, 0, 0), locs(&uri, 1, 0)])));
+        app.goto_pump();
+        app.handle_goto_key(&key(crossterm::event::KeyCode::Esc));
+        assert!(app.goto_menu.is_none());
+        assert!(app.jump_stack.is_empty());
+    }
+
+    #[test]
+    fn goto_picker_closes_when_doc_edited() {
+        let (mut app, path) = make_app_with_file("stale.rs", "fn main() {}\n");
+        let uri = format!("file://{}", path.canonicalize().unwrap().display());
+        app.pending_goto = Some((74, path.clone()));
+        app.last_responses
+            .push((74, serde_json::json!([locs(&uri, 0, 0), locs(&uri, 1, 0)])));
+        app.goto_pump();
+        assert!(app.goto_menu.is_some());
+        app.doc_mut().edit(0, "x", 0); // bumps edit_gen
+        app.goto_pump();
+        assert!(app.goto_menu.is_none(), "typed-into doc must close the picker");
+    }
+
+    #[test]
+    fn goto_picker_owns_keyboard() {
+        let (mut app, path) = make_app_with_file("owner.rs", "fn main() {}\n");
+        let uri = format!("file://{}", path.canonicalize().unwrap().display());
+        app.pending_goto = Some((75, path.clone()));
+        app.last_responses
+            .push((75, serde_json::json!([locs(&uri, 0, 0), locs(&uri, 1, 0)])));
+        app.goto_pump();
+        assert_eq!(
+            app.key_owner(&key(crossterm::event::KeyCode::Char('x'))),
+            KeyOwner::Goto,
+            "open goto picker owns the keyboard"
+        );
     }
 
     #[test]
@@ -10145,21 +10349,6 @@ mod goto_tests {
         );
         let status = app.status.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
         assert!(status.contains("no definition"), "status: {status:?}");
-    }
-
-    #[test]
-    fn array_response_applies_first_and_status_note() {
-        let (mut app, path) = make_app_with_file("arr.rs", "fn main() {}\nfoo\n");
-        let uri = format!("file://{}", path.canonicalize().unwrap().display());
-        let arr = serde_json::json!([loc_response(&uri, 1, 0), loc_response(&uri, 0, 0)]);
-        app.pending_goto = Some((66, path.clone()));
-        app.last_responses.push((66, arr));
-        app.goto_pump();
-
-        let cursor_line = app.docs[0].rope.char_to_line(app.docs[0].cursor);
-        assert_eq!(cursor_line, 1, "first location applied");
-        let status = app.status.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
-        assert!(status.contains("1 more"), "status notes extra: {status:?}");
     }
 
     #[test]

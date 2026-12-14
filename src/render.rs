@@ -1015,6 +1015,26 @@ pub fn draw(f: &mut Frame, app: &App) {
                     60 + 2,
                 )
             })
+        })
+        .or_else(|| {
+            // #78: goto picker — file:line per hit (plain Locations carry no name).
+            app.goto_menu.as_ref().map(|m| {
+                (
+                    m.items
+                        .iter()
+                        .map(|i| {
+                            let name = i
+                                .path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| i.path.display().to_string());
+                            format!("{name}:{}", i.line + 1)
+                        })
+                        .collect::<Vec<String>>(),
+                    m.sel,
+                    40 + 2,
+                )
+            })
         });
     if let Some((items, sel, cap)) = &menu_data {
         // Compute cursor display position
