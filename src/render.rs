@@ -1372,7 +1372,14 @@ pub fn draw(f: &mut Frame, app: &App) {
         Some(l) => l.clone(),
         None => {
             let mut e = String::new();
-            if let Some((msg, _)) = &app.status {
+            // a waiting two-key prefix outranks even the status message:
+            // the menu is only visible for the moment it matters (#94)
+            if let Some(hint) = app
+                .pending_hint()
+                .filter(|_| app.replace.is_none() && app.prompt.is_none())
+            {
+                e.push_str(hint);
+            } else if let Some((msg, _)) = &app.status {
                 e.push_str(msg);
             } else if app.replace.is_none() {
                 if let Some(hint) = app.esc_hint() {

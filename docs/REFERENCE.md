@@ -138,7 +138,8 @@ strings/comments.
 ### Two-step verbs
 
 `f`/`F` (jump char), `g` (goto: `d` def, `o` back, `g` lazygit), `Alt--`
-(object) wait for one more key; any other key quietly cancels. `Ctrl-G`
+(object) wait for one more key; while waiting, the echo line lists the valid
+second keys; any other key quietly cancels. `Ctrl-G`
 from any mode is the same goto prefix.
 
 ### While the sidebar is open (tree / picker / search)
