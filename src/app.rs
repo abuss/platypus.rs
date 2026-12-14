@@ -3617,6 +3617,18 @@ impl App {
         self.clamp_viewport();
     }
 
+    /// The second-key menu for a pending two-step prefix (#94): shown on the
+    /// echo line so the valid options are visible at the moment of need.
+    pub fn pending_hint(&self) -> Option<&'static str> {
+        Some(match self.pending? {
+            crate::keymap::Pending::GotoPrefix => "goto: d def · o back · g lazygit",
+            crate::keymap::Pending::JumpForward | crate::keymap::Pending::JumpBackward => {
+                "jump: next key is the target char"
+            }
+            crate::keymap::Pending::Object => "object: next key is a bracket or quote, e.g. ( [ {",
+        })
+    }
+
     /// The next meaningful Esc action for the current UI context.
     pub fn esc_hint(&self) -> Option<&'static str> {
         if let Some(menu) = &self.palette_menu {
@@ -6539,6 +6551,41 @@ mod tests {
             "aXaXa",
             "each y is its own undo step"
         );
+    }
+
+    #[test]
+    fn pending_hint_names_valid_second_keys() {
+        let mut app = App::new(vec![]);
+        assert_eq!(app.pending_hint(), None, "no capture, no hint");
+        app.pending = Some(crate::keymap::Pending::GotoPrefix);
+        let h = app.pending_hint().expect("goto menu");
+        for want in ["d", "o", "g", "lazygit"] {
+            assert!(h.contains(want), "goto hint names {want}: {h:?}");
+        }
+        app.pending = Some(crate::keymap::Pending::JumpForward);
+        assert!(app.pending_hint().unwrap().contains("char"));
+        app.pending = Some(crate::keymap::Pending::JumpBackward);
+        assert!(app.pending_hint().unwrap().contains("char"));
+        app.pending = Some(crate::keymap::Pending::Object);
+        let h = app.pending_hint().unwrap();
+        assert!(h.contains('(') && h.contains('[') && h.contains('{'), "{h:?}");
+    }
+
+    #[test]
+    fn pending_goto_echo_line_shows_menu() {
+        // #94: pressing the goto prefix must reveal its second keys on the
+        // echo line — the moment of discovery.
+        let mut app = App::new(vec![]);
+        app.handle_command(Command::GotoPrefix);
+        use ratatui::backend::TestBackend;
+        let mut term = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| crate::render::draw(f, &app)).unwrap();
+        let buf = term.backend().buffer();
+        let echo: String = (0..80)
+            .map(|x| buf[(x, 23)].symbol().chars().next().unwrap_or(' '))
+            .collect();
+        assert!(echo.contains("lazygit"), "echo lists goto options: {echo:?}");
+        assert!(echo.contains('d') && echo.contains('o'), "{echo:?}");
     }
 
     #[test]

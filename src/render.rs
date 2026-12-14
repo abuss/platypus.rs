@@ -1375,7 +1375,10 @@ pub fn draw(f: &mut Frame, app: &App) {
             if let Some((msg, _)) = &app.status {
                 e.push_str(msg);
             } else if app.replace.is_none() {
-                if let Some(hint) = app.esc_hint() {
+                // pending two-key prefixes win over the Esc hint: naming the
+                // valid second keys is the discovery moment (#94).
+                let hint = app.pending_hint().or_else(|| app.esc_hint());
+                if let Some(hint) = hint {
                     e.push_str(hint);
                 }
             }
