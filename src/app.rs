@@ -10084,7 +10084,11 @@ mod recent_tests {
     }
 
     fn setup(label: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!(
+        // Fixed /tmp root, NOT temp_dir(): the picker scores the FULL path, and
+        // on macOS temp_dir() is /var/folders/<rand>/<rand>/T with random
+        // letters that can match any filter term. /tmp keeps the path alphabet
+        // known on every CI runner (macOS just symlinks it to /private/tmp).
+        let dir = PathBuf::from("/tmp").join(format!(
             "plat_recent_{label}_{:?}",
             std::thread::current().id()
         ));
@@ -10132,7 +10136,11 @@ mod recent_tests {
             2,
             "picked file opens in a new buffer (scratch stays)"
         );
-        assert_eq!(app.docs[app.active].path.as_deref(), Some(b.as_path()));
+        assert_eq!(
+            app.docs[app.active].path.as_deref(),
+            Some(b.canonicalize().unwrap().as_path()),
+            "open_path stores the canonical path (/private/tmp on macOS)"
+        );
 
         // colon :recent reaches the same picker
         app.prompt = Some(crate::prompt::Prompt::new(
