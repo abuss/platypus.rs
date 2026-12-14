@@ -10136,11 +10136,8 @@ mod recent_tests {
             2,
             "picked file opens in a new buffer (scratch stays)"
         );
-        assert_eq!(
-            app.docs[app.active].path.as_deref(),
-            Some(b.canonicalize().unwrap().as_path()),
-            "open_path stores the canonical path (/private/tmp on macOS)"
-        );
+        // the picker opens the stored path as-is (no canonicalization)
+        assert_eq!(app.docs[app.active].path.as_deref(), Some(b.as_path()));
 
         // colon :recent reaches the same picker
         app.prompt = Some(crate::prompt::Prompt::new(
