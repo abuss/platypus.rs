@@ -40,6 +40,26 @@ pub struct ExtFormatPending {
     pub rx: std::sync::mpsc::Receiver<Result<String, String>>,
 }
 
+/// Does a typed char open the completion popup (#103)? Ports the Go port's
+/// StartsCompletion rules: word runs must not start with a digit; "dot"
+/// mode only fires on `.` and words right after one.
+fn starts_completion(
+    mode: crate::config::CompletionTrigger,
+    typed: char,
+    word: &str,
+    before: Option<char>,
+) -> bool {
+    use crate::config::CompletionTrigger::*;
+    let is_id = |c: char| c.is_alphanumeric() || c == '_';
+    let in_word =
+        is_id(typed) && !word.is_empty() && !word.chars().next().unwrap().is_ascii_digit();
+    match mode {
+        Off => false,
+        Typing => typed == '.' || in_word,
+        Dot => typed == '.' || (in_word && before == Some('.')),
+    }
+}
+
 pub struct App {
     pub docs: Vec<Document>,
     pub active: usize,
@@ -3031,6 +3051,28 @@ impl App {
                     }
                 } else {
                     self.edit_with_selection(&c.to_string(), 1);
+                }
+                // #103: auto-open completion while typing. Silent when the
+                // file has no server, so status stays clean while typing.
+                let mode = self.config.editor.completion_trigger;
+                if mode != crate::config::CompletionTrigger::Off {
+                    let fire = {
+                        let d = self.doc();
+                        let is_id = |c: char| c.is_alphanumeric() || c == '_';
+                        let cur = d.cursor.min(d.rope.len_chars());
+                        let mut start = cur;
+                        while start > 0 && is_id(d.rope.char(start - 1)) {
+                            start -= 1;
+                        }
+                        let word: String = d.rope.slice(start..cur).chars().collect();
+                        let before = if start > 0 { Some(d.rope.char(start - 1)) } else { None };
+                        starts_completion(mode, c, &word, before)
+                            && crate::syntax::language_for(d.path.as_deref())
+                                .is_some_and(|l| crate::lsp::command_for(&self.config, l).is_some())
+                    };
+                    if fire {
+                        self.trigger_completion();
+                    }
                 }
             }
             InsertNewline => {
@@ -6551,6 +6593,54 @@ mod tests {
             "aXaXa",
             "each y is its own undo step"
         );
+    }
+
+    #[test]
+    fn starts_completion_rules_match_go_port() {
+        use crate::config::CompletionTrigger::*;
+        // off: never fires
+        assert!(!starts_completion(Off, 'f', "f", None));
+        assert!(!starts_completion(Off, '.', "foo", None));
+        // typing: any word char and dot, but not words that start with a digit
+        assert!(starts_completion(Typing, 'f', "f", None));
+        assert!(starts_completion(Typing, '.', "foo", None));
+        assert!(starts_completion(Typing, '_', "_", None));
+        assert!(starts_completion(Typing, '3', "x3", None)); // word starts with x
+        assert!(!starts_completion(Typing, '3', "3", None)); // fresh digit
+        assert!(!starts_completion(Typing, '3', "12", None)); // digit word
+        assert!(!starts_completion(Typing, '-', "a-", None)); // non-word char
+        // dot: only after member access
+        assert!(starts_completion(Dot, '.', "foo", None));
+        assert!(starts_completion(Dot, 'x', "x", Some('.')));
+        assert!(starts_completion(Dot, 'x', "ax", Some('.')));
+        assert!(!starts_completion(Dot, 'x', "x", None)); // plain word
+        assert!(!starts_completion(Dot, '-', "a-", Some('.')));
+    }
+
+    #[test]
+    fn typing_triggers_completion_when_configured() {
+        let dir = std::env::temp_dir().join(format!(
+            "plat-comp-typing-{:?}",
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.rs");
+        std::fs::write(&file, "\n").unwrap();
+        let cfg =
+            crate::config::from_str("[lsp]\nrust = \"cat\"\n[editor]\ncompletion_trigger = \"typing\"\n")
+                .unwrap();
+        let mut app = App::new_with_config(vec![file.clone()], cfg);
+        app.handle_command(Command::InsertChar('f'));
+        assert!(
+            app.pending_completion.is_some(),
+            "typing a word char must request completion"
+        );
+        // default (off): typing never requests
+        let cfg_off = crate::config::from_str("[lsp]\nrust = \"cat\"\n").unwrap();
+        let mut app2 = App::new_with_config(vec![file], cfg_off);
+        app2.handle_command(Command::InsertChar('f'));
+        assert!(app2.pending_completion.is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

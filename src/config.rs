@@ -59,6 +59,24 @@ pub struct EditorCfg {
     /// Git gutter markers column (#13); default on.
     pub git_gutter: bool,
     pub format_on_save: bool,
+    /// Auto-open the completion popup while typing (#103).
+    pub completion_trigger: CompletionTrigger,
+}
+
+/// When typing auto-requests completion ([editor] completion_trigger, #103):
+/// off = only Ctrl-Space; dot = after `.` and member words; typing = any word char.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CompletionTrigger {
+    Off,
+    Dot,
+    Typing,
+}
+
+impl Default for CompletionTrigger {
+    fn default() -> Self {
+        CompletionTrigger::Off
+    }
 }
 
 impl Default for EditorCfg {
@@ -72,6 +90,7 @@ impl Default for EditorCfg {
             terminal_height: 10,
             git_gutter: true,
             format_on_save: false,
+            completion_trigger: CompletionTrigger::Off,
         }
     }
 }
@@ -168,6 +187,7 @@ struct RawEditor {
     git_gutter: Option<bool>,
     #[serde(default)]
     format_on_save: Option<bool>,
+    completion_trigger: Option<CompletionTrigger>,
 }
 
 #[derive(Deserialize, Default)]
@@ -331,6 +351,9 @@ pub fn from_str(text: &str) -> Result<Config, ConfigError> {
         }
         if let Some(fos) = editor.format_on_save {
             cfg.editor.format_on_save = fos;
+        }
+        if let Some(ct) = editor.completion_trigger {
+            cfg.editor.completion_trigger = ct;
         }
     }
 
@@ -524,6 +547,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("plat-config-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir.join(name)
+    }
+
+    #[test]
+    fn completion_trigger_config() {
+        use CompletionTrigger::*;
+        assert_eq!(Config::defaults().editor.completion_trigger, Off);
+        for (val, want) in [("off", Off), ("dot", Dot), ("typing", Typing)] {
+            let cfg = from_str(&format!("[editor]\ncompletion_trigger = \"{val}\"\n")).unwrap();
+            assert_eq!(cfg.editor.completion_trigger, want, "{val}");
+        }
+        assert!(from_str("[editor]\ncompletion_trigger = \"always\"\n").is_err());
     }
 
     #[test]

@@ -354,6 +354,7 @@ theme never crashes the editor.
 | `git_gutter` | bool / `true` | diff-marker column left of the gutter (see git notes) |
 | `terminal_height` | int / `10` | terminal pane height in rows (clamped 3 … (rows−2)/2) |
 | `format_on_save` | bool / `false` | run the formatter after every save (`:w`, `Ctrl-S`) |
+| `completion_trigger` | `off` / `dot` / `typing`, default `off` | auto-open the completion menu while typing: `dot` after `.` and member words, `typing` on any word char (`#103`) |
 
 ### `[sidebar]`
 
@@ -561,7 +562,8 @@ cached; detached HEAD shows the short SHA).
 
 Diagnostics (gutter badges + counts + message under cursor, `[`/`]`
 navigate), completion (`Ctrl-Space`, client-side filtering, live re-request
-while typing), goto definition (`Ctrl-]`, `g d` / `Ctrl-G d`; jump back
+while typing; see `[editor] completion_trigger` to auto-open it while
+typing), goto definition (`Ctrl-]`, `g d` / `Ctrl-G d`; jump back
 `g o`), code actions (`Ctrl-.` kitty / `:codeaction` / palette; applies
 `textDocument/codeAction` edits incl. multi-doc `documentChanges`), hover
 and rename are on the roadmap. One server per (language, root), lazily
