@@ -564,7 +564,9 @@ Diagnostics (gutter badges + counts + message under cursor, `[`/`]`
 navigate), completion (`Ctrl-Space`, client-side filtering, live re-request
 while typing; see `[editor] completion_trigger` to auto-open it while
 typing), goto definition (`Ctrl-]`, `g d` / `Ctrl-G d`; jump back
-`g o`), code actions (`Ctrl-.` kitty / `:codeaction` / palette; applies
+`g o`; when a result has several locations, a picker lists them as
+`file:line` — `Tab`/`↑↓` select, `Enter` jumps, `Esc` closes), code actions
+(`Ctrl-.` kitty / `:codeaction` / palette; applies
 `textDocument/codeAction` edits incl. multi-doc `documentChanges`), hover
 and rename are on the roadmap. One server per (language, root), lazily
 spawned, full-text sync.

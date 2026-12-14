@@ -176,6 +176,9 @@ pub fn run() {
                         app::KeyOwner::CodeActions => {
                             app.handle_code_action_key(&key);
                         }
+                        app::KeyOwner::Goto => {
+                            app.handle_goto_key(&key);
+                        }
                         // Hover popup: ANY key closes it; the key is swallowed
                         // (menu contract, issue #10).
                         app::KeyOwner::Hover => {
