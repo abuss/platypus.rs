@@ -506,6 +506,9 @@ not theme roles.
   position `42%`/`Top`/`Bot`, diagnostic counts `2E 1W`.
 - Echo line (last row): prompts, transient messages, the diagnostic message
   under the cursor.
+- Toasts: transient one-line overlays right-aligned one row above the status
+  bar (e.g. `saved`, `reloaded file.rs`), lasting ~2s and stacking up to 3 —
+  feedback that the recomputed status line can't overwrite.
 
 ### Search & replace
 

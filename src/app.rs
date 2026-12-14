@@ -46,6 +46,8 @@ pub struct App {
     pub mode: Mode,
     /// (message, is_error)
     pub status: Option<(String, bool)>,
+    /// Transient feedback overlays above the status line (issue #104).
+    pub toasts: Vec<crate::toast::Toast>,
     pub quit: bool,
     pub pending: Option<crate::keymap::Pending>,
     pub clipboard: String,
@@ -444,6 +446,7 @@ impl App {
             });
         }
         let mut app = App {
+            toasts: Vec::new(),
             docs,
             active: 0,
             mode: Mode::Edit,
@@ -3251,6 +3254,7 @@ impl App {
             Save => match self.doc_mut().save() {
                 Ok(()) => {
                     self.status = Some(("saved".into(), false));
+                    self.toast("saved");
                     let active = self.active;
                     self.baseline_own_write_mtime(active);
                     self.maybe_format_after_save(active);
@@ -5316,6 +5320,15 @@ impl App {
         }
     }
 
+    /// Push a transient toast (issue #104); expiry runs via toast_pump.
+    pub fn toast(&mut self, text: impl Into<String>) {
+        crate::toast::push(&mut self.toasts, text.into(), std::time::Instant::now());
+    }
+
+    pub fn toast_pump(&mut self, now: std::time::Instant) {
+        crate::toast::pump(&mut self.toasts, now);
+    }
+
     /// React to an externally-modified file: clean → silent reload;
     /// dirty → ConfirmReload prompt (keep mine / reload / cancel+rearm).
     pub fn handle_external_change(&mut self, path: &std::path::Path) {
@@ -5374,9 +5387,14 @@ impl App {
                     d.pending_ts.clear();
                     d.syntax_attempted = false;
                     if let Some(m) = crate::watch::mtime(&path) {
-                        self.mtime_cache.insert(path, m);
+                        self.mtime_cache.insert(path.clone(), m);
                     }
                     self.clamp_viewport();
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.display().to_string());
+                    self.toast(format!("reloaded {name}"));
                 }
                 Err(_) => {
                     self.status = Some((format!("{}: not valid UTF-8", path.display()), true))
@@ -5916,6 +5934,30 @@ mod tests {
         assert!(row.contains("b.txt"), "other doc listed: {row:?}");
         std::fs::remove_file(&a).ok();
         std::fs::remove_file(&b).ok();
+    }
+
+    #[test]
+    fn toast_paints_above_status_line() {
+        let dir = std::env::temp_dir().join(format!("plat-toast-render-{:?}", std::thread::current().id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("t.txt");
+        std::fs::write(&a, "x\n").unwrap();
+        let mut app = App::new(vec![a.clone()]);
+        app.toast("saved");
+        use ratatui::backend::TestBackend;
+        let mut term = ratatui::Terminal::new(TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| crate::render::draw(f, &app)).unwrap();
+        let buf = term.backend().buffer();
+        let row = |y: u16| -> String {
+            (0..80)
+                .map(|x| buf[(x, y)].symbol().chars().next().unwrap_or(' '))
+                .collect()
+        };
+        // rows: 22 = status line, 23 = echo line; toast must sit directly
+        // above the status line, not inside the status text itself.
+        let hits: Vec<u16> = (0..24).filter(|y| row(*y).contains("saved")).collect();
+        assert_eq!(hits, vec![21], "toast row sits just above the status line");
+        std::fs::remove_file(&a).ok();
     }
 
     #[test]
@@ -12199,5 +12241,34 @@ mod hover_rename_tests {
         assert!(app.pending_hover.is_none(), "pending hover purged");
         assert!(app.pending_rename.is_none(), "pending rename purged");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn save_pushes_saved_toast() {
+        let cfg = crate::config::from_str("[lsp]\nrust = false\n").unwrap();
+        let tmp = std::env::temp_dir().join(format!("toast_save_{:?}", std::thread::current().id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("t.txt");
+        std::fs::write(&file, "x\n").unwrap();
+        let mut app = App::new_with_config(vec![file.clone()], cfg);
+        app.handle_command(crate::keymap::Command::Save);
+        assert_eq!(app.toasts.last().map(|t| t.text.as_str()), Some("saved"));
+        std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn reload_doc_pushes_reloaded_toast() {
+        let cfg = crate::config::from_str("[lsp]\nrust = false\n").unwrap();
+        let tmp = std::env::temp_dir().join(format!("toast_reload_{:?}", std::thread::current().id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let file = tmp.join("t.txt");
+        std::fs::write(&file, "on disk\n").unwrap();
+        let mut app = App::new_with_config(vec![file.clone()], cfg);
+        app.reload_doc(0);
+        assert!(
+            app.toasts.iter().any(|t| t.text.contains("reloaded")),
+            "silent reload should surface a toast"
+        );
+        std::fs::remove_dir_all(&tmp).ok();
     }
 }

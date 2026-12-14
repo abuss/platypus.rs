@@ -1509,6 +1509,22 @@ pub fn draw(f: &mut Frame, app: &App) {
                 .set_fg(echo_fg);
         }
     }
+
+    // Toasts (issue #104): transient one-line overlays, right-aligned one row
+    // above the status line, oldest stacking upward. Painted last so they
+    // outrank every other overlay; expiry is toast::pump in the main loop.
+    for (i, t) in app.toasts.iter().enumerate() {
+        let y = lay.status_y.saturating_sub((app.toasts.len() - i) as u16);
+        if y == 0 || y >= lay.status_y {
+            continue;
+        }
+        let text: String = t.text.chars().take((area.width - 1) as usize).collect();
+        let x = area.width.saturating_sub(text.chars().count() as u16 + 1);
+        for (dx, ch) in text.chars().enumerate() {
+            let cell = &mut buf[((x + dx as u16).min(area.width - 1), y)];
+            cell.set_char(ch).set_style(app.palette.menu_bg);
+        }
+    }
 }
 
 /// Status/tab-row display name for a document: file name, or full path if it
