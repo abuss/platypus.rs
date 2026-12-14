@@ -513,10 +513,13 @@ not theme roles.
 
 ### Search & replace
 
-`/` find prompt (regex, live underlines), `n`/`N` cycle. `Tab` to the
-replacement field → match-by-match walk (`y`/`n`/`a`/`e` above) with pattern →
-replacement and progress in the echo line, plus the configured undo key on
-completion. `$1` / `${name}` capture-group expansion in the replacement,
+`/` find prompt (regex, live underlines), `n`/`N` cycle. To replace: type
+the pattern, `Tab` **before** Enter to switch to the replacement field, type
+the replacement, then Enter → match-by-match walk (`y`/`n`/`a`/`e` above)
+with pattern → replacement and progress in the echo line, plus the
+configured undo key on completion. Enter with the replacement field still
+empty is just a plain find — no replace options appear.
+`$1` / `${name}` capture-group expansion in the replacement,
 `$$` literal `$`.
 
 ### Bracket pairs
