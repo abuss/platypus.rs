@@ -10102,7 +10102,10 @@ mod recent_tests {
     fn recent_files_lists_filters_and_opens() {
         let (dir, rf) = setup("list");
         let a = touch(&dir, "alpha.rs");
-        let b = touch(&dir, "beta.rs");
+        // 'z' filter below must stay a subsequence of ONLY this name: no hex
+        // digits (macOS temp roots are /var/folders/<hex>/<hex>), and 'gizmo'
+        // keeps that true
+        let b = touch(&dir, "gizmo.rs");
         std::fs::write(
             &rf,
             serde_json::to_vec(&vec![b.to_str().unwrap(), a.to_str().unwrap()]).unwrap(),
@@ -10119,7 +10122,7 @@ mod recent_tests {
             assert_eq!(m.kind, PaletteKind::Recent);
             assert_eq!(m.rows.len(), 2, "both seeded files listed, newest first");
         }
-        app.handle_palette_key(&key(KeyCode::Char('b'), KeyModifiers::NONE));
+        app.handle_palette_key(&key(KeyCode::Char('z'), KeyModifiers::NONE));
         assert_eq!(
             app.palette_menu.as_ref().unwrap().rows.len(),
             1,
