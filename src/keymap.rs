@@ -5,17 +5,17 @@ use crate::app::Mode;
 
 /// Platform-specific default keybindings. Returns a HashMap of the most
 /// commonly-used commands remapped to native platform conventions.
-/// 
+///
 /// - macOS: Uses Cmd (Ctrl in the keymap) for universal commands
 /// - Linux/Windows: Uses Ctrl as-is (current behavior)
-/// 
+///
 /// User config always merges on top and wins.
 pub fn default_keymap_for_platform() -> KeyMap {
     #[cfg(target_os = "macos")]
     {
         let mut m = HashMap::new();
         // macOS: Provide BOTH Super (Cmd in kitty protocol) AND Ctrl bindings.
-        // 
+        //
         // On kitty-protocol terminals (kitty, WezTerm, iTerm2, Alacritty, foot):
         // - Cmd-keys arrive as SUPER modifier (with REPORT_ALL_KEYS_AS_ESCAPE_CODES enabled)
         // - Ctrl-keys also work (common keys like Ctrl-S always arrive)
@@ -28,57 +28,198 @@ pub fn default_keymap_for_platform() -> KeyMap {
         // 1. macOS users get Cmd-key support on kitty-protocol terminals
         // 2. Fallback to Ctrl-* works on all terminals
         // 3. Palette hints render correctly (based on Ctrl-* defaults)
-        
+
         // Primary: Super/Cmd bindings (for kitty-protocol terminals)
-        m.insert((KeyCode::Char('s'), KeyModifiers::SUPER), Some(Command::Save));
-        m.insert((KeyCode::Char('n'), KeyModifiers::SUPER), Some(Command::NewBuffer));
-        m.insert((KeyCode::Char('q'), KeyModifiers::SUPER), Some(Command::Quit));
-        m.insert((KeyCode::Char('z'), KeyModifiers::SUPER), Some(Command::Undo));
-        m.insert((KeyCode::Char('z'), KeyModifiers::SUPER | KeyModifiers::SHIFT), Some(Command::Redo));
-        m.insert((KeyCode::Char('c'), KeyModifiers::SUPER), Some(Command::Yank));
-        m.insert((KeyCode::Char('x'), KeyModifiers::SUPER), Some(Command::DeleteSelection));
-        m.insert((KeyCode::Char('v'), KeyModifiers::SUPER), Some(Command::Paste));
-        m.insert((KeyCode::Char('f'), KeyModifiers::SUPER), Some(Command::Find));
-        m.insert((KeyCode::Char('f'), KeyModifiers::SUPER | KeyModifiers::SHIFT), Some(Command::GlobalSearch));
-        m.insert((KeyCode::Char('p'), KeyModifiers::SUPER), Some(Command::OpenSidebarPicker));
-        m.insert((KeyCode::Char('t'), KeyModifiers::SUPER), Some(Command::CommandPalette));
-        m.insert((KeyCode::Char('b'), KeyModifiers::SUPER), Some(Command::OpenSidebarTree));
-        m.insert((KeyCode::Char('j'), KeyModifiers::SUPER), Some(Command::ToggleTerminal));
-        m.insert((KeyCode::Char('}'), KeyModifiers::SUPER), Some(Command::NextBuffer));
-        m.insert((KeyCode::Char('{'), KeyModifiers::SUPER), Some(Command::PrevBuffer));
-        m.insert((KeyCode::Char(' '), KeyModifiers::SUPER), Some(Command::Completion));
-        m.insert((KeyCode::Char('d'), KeyModifiers::SUPER), Some(Command::GotoDef));
-        m.insert((KeyCode::Char('.'), KeyModifiers::SUPER), Some(Command::CodeAction));
-        m.insert((KeyCode::Char('g'), KeyModifiers::SUPER), Some(Command::GotoPrefix));
-        
+        m.insert(
+            (KeyCode::Char('s'), KeyModifiers::SUPER),
+            Some(Command::Save),
+        );
+        m.insert(
+            (KeyCode::Char('n'), KeyModifiers::SUPER),
+            Some(Command::NewBuffer),
+        );
+        m.insert(
+            (KeyCode::Char('q'), KeyModifiers::SUPER),
+            Some(Command::Quit),
+        );
+        m.insert(
+            (KeyCode::Char('z'), KeyModifiers::SUPER),
+            Some(Command::Undo),
+        );
+        m.insert(
+            (
+                KeyCode::Char('z'),
+                KeyModifiers::SUPER | KeyModifiers::SHIFT,
+            ),
+            Some(Command::Redo),
+        );
+        m.insert(
+            (KeyCode::Char('c'), KeyModifiers::SUPER),
+            Some(Command::Yank),
+        );
+        m.insert(
+            (KeyCode::Char('x'), KeyModifiers::SUPER),
+            Some(Command::DeleteSelection),
+        );
+        m.insert(
+            (KeyCode::Char('v'), KeyModifiers::SUPER),
+            Some(Command::Paste),
+        );
+        m.insert(
+            (KeyCode::Char('f'), KeyModifiers::SUPER),
+            Some(Command::Find),
+        );
+        m.insert(
+            (
+                KeyCode::Char('f'),
+                KeyModifiers::SUPER | KeyModifiers::SHIFT,
+            ),
+            Some(Command::GlobalSearch),
+        );
+        m.insert(
+            (KeyCode::Char('p'), KeyModifiers::SUPER),
+            Some(Command::OpenSidebarPicker),
+        );
+        m.insert(
+            (KeyCode::Char('t'), KeyModifiers::SUPER),
+            Some(Command::CommandPalette),
+        );
+        m.insert(
+            (KeyCode::Char('b'), KeyModifiers::SUPER),
+            Some(Command::OpenSidebarTree),
+        );
+        m.insert(
+            (KeyCode::Char('j'), KeyModifiers::SUPER),
+            Some(Command::ToggleTerminal),
+        );
+        m.insert(
+            (KeyCode::Char('}'), KeyModifiers::SUPER),
+            Some(Command::NextBuffer),
+        );
+        m.insert(
+            (KeyCode::Char('{'), KeyModifiers::SUPER),
+            Some(Command::PrevBuffer),
+        );
+        m.insert(
+            (KeyCode::Char(' '), KeyModifiers::SUPER),
+            Some(Command::Completion),
+        );
+        m.insert(
+            (KeyCode::Char('d'), KeyModifiers::SUPER),
+            Some(Command::GotoDef),
+        );
+        m.insert(
+            (KeyCode::Char('.'), KeyModifiers::SUPER),
+            Some(Command::CodeAction),
+        );
+        m.insert(
+            (KeyCode::Char('g'), KeyModifiers::SUPER),
+            Some(Command::GotoPrefix),
+        );
+
         // Fallback: Ctrl bindings (for standard terminals + universal support)
-        m.insert((KeyCode::Char('s'), KeyModifiers::CONTROL), Some(Command::Save));
-        m.insert((KeyCode::Char('n'), KeyModifiers::CONTROL), Some(Command::NewBuffer));
-        m.insert((KeyCode::Char('q'), KeyModifiers::CONTROL), Some(Command::Quit));
-        m.insert((KeyCode::Char('z'), KeyModifiers::CONTROL), Some(Command::Undo));
-        m.insert((KeyCode::Char('z'), KeyModifiers::CONTROL | KeyModifiers::SHIFT), Some(Command::Redo));
-        m.insert((KeyCode::Char('c'), KeyModifiers::CONTROL), Some(Command::Yank));
-        m.insert((KeyCode::Char('x'), KeyModifiers::CONTROL), Some(Command::DeleteSelection));
-        m.insert((KeyCode::Char('v'), KeyModifiers::CONTROL), Some(Command::Paste));
-        m.insert((KeyCode::Char('f'), KeyModifiers::CONTROL), Some(Command::Find));
-        m.insert((KeyCode::Char('f'), KeyModifiers::CONTROL | KeyModifiers::SHIFT), Some(Command::GlobalSearch));
-        m.insert((KeyCode::Char('p'), KeyModifiers::CONTROL), Some(Command::OpenSidebarPicker));
-        m.insert((KeyCode::Char('t'), KeyModifiers::CONTROL), Some(Command::CommandPalette));
-        m.insert((KeyCode::Char('b'), KeyModifiers::CONTROL), Some(Command::OpenSidebarTree));
-        m.insert((KeyCode::Char('j'), KeyModifiers::CONTROL), Some(Command::ToggleTerminal));
-        m.insert((KeyCode::Char('}'), KeyModifiers::CONTROL), Some(Command::NextBuffer));
-        m.insert((KeyCode::Char('{'), KeyModifiers::CONTROL), Some(Command::PrevBuffer));
-        m.insert((KeyCode::Char(' '), KeyModifiers::CONTROL), Some(Command::Completion));
-        m.insert((KeyCode::Char('d'), KeyModifiers::CONTROL), Some(Command::GotoDef));
-        m.insert((KeyCode::Char('.'), KeyModifiers::CONTROL), Some(Command::CodeAction));
-        m.insert((KeyCode::Char('o'), KeyModifiers::CONTROL), Some(Command::Suspend));
-        m.insert((KeyCode::Char('s'), KeyModifiers::ALT), Some(Command::FileSymbols));
-        m.insert((KeyCode::Char('s'), KeyModifiers::ALT | KeyModifiers::SHIFT), Some(Command::WorkspaceSymbols));
-        m.insert((KeyCode::Char('g'), KeyModifiers::CONTROL), Some(Command::GotoPrefix));
-        
+        m.insert(
+            (KeyCode::Char('s'), KeyModifiers::CONTROL),
+            Some(Command::Save),
+        );
+        m.insert(
+            (KeyCode::Char('n'), KeyModifiers::CONTROL),
+            Some(Command::NewBuffer),
+        );
+        m.insert(
+            (KeyCode::Char('q'), KeyModifiers::CONTROL),
+            Some(Command::Quit),
+        );
+        m.insert(
+            (KeyCode::Char('z'), KeyModifiers::CONTROL),
+            Some(Command::Undo),
+        );
+        m.insert(
+            (
+                KeyCode::Char('z'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            Some(Command::Redo),
+        );
+        m.insert(
+            (KeyCode::Char('c'), KeyModifiers::CONTROL),
+            Some(Command::Yank),
+        );
+        m.insert(
+            (KeyCode::Char('x'), KeyModifiers::CONTROL),
+            Some(Command::DeleteSelection),
+        );
+        m.insert(
+            (KeyCode::Char('v'), KeyModifiers::CONTROL),
+            Some(Command::Paste),
+        );
+        m.insert(
+            (KeyCode::Char('f'), KeyModifiers::CONTROL),
+            Some(Command::Find),
+        );
+        m.insert(
+            (
+                KeyCode::Char('f'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+            Some(Command::GlobalSearch),
+        );
+        m.insert(
+            (KeyCode::Char('p'), KeyModifiers::CONTROL),
+            Some(Command::OpenSidebarPicker),
+        );
+        m.insert(
+            (KeyCode::Char('t'), KeyModifiers::CONTROL),
+            Some(Command::CommandPalette),
+        );
+        m.insert(
+            (KeyCode::Char('b'), KeyModifiers::CONTROL),
+            Some(Command::OpenSidebarTree),
+        );
+        m.insert(
+            (KeyCode::Char('j'), KeyModifiers::CONTROL),
+            Some(Command::ToggleTerminal),
+        );
+        m.insert(
+            (KeyCode::Char('}'), KeyModifiers::CONTROL),
+            Some(Command::NextBuffer),
+        );
+        m.insert(
+            (KeyCode::Char('{'), KeyModifiers::CONTROL),
+            Some(Command::PrevBuffer),
+        );
+        m.insert(
+            (KeyCode::Char(' '), KeyModifiers::CONTROL),
+            Some(Command::Completion),
+        );
+        m.insert(
+            (KeyCode::Char('d'), KeyModifiers::CONTROL),
+            Some(Command::GotoDef),
+        );
+        m.insert(
+            (KeyCode::Char('.'), KeyModifiers::CONTROL),
+            Some(Command::CodeAction),
+        );
+        m.insert(
+            (KeyCode::Char('o'), KeyModifiers::CONTROL),
+            Some(Command::Suspend),
+        );
+        m.insert(
+            (KeyCode::Char('s'), KeyModifiers::ALT),
+            Some(Command::FileSymbols),
+        );
+        m.insert(
+            (KeyCode::Char('s'), KeyModifiers::ALT | KeyModifiers::SHIFT),
+            Some(Command::WorkspaceSymbols),
+        );
+        m.insert(
+            (KeyCode::Char('g'), KeyModifiers::CONTROL),
+            Some(Command::GotoPrefix),
+        );
+
         m
     }
-    
+
     #[cfg(not(target_os = "macos"))]
     {
         // Linux/Windows: use defaults (empty map; lookup() has built-in Ctrl-* defaults)
@@ -483,6 +624,18 @@ pub const PALETTE_ITEMS: &[PaletteItem] = &[
         default_hint: None,
     },
     PaletteItem {
+        cmd: Command::CheckUpdates,
+        name: "check_for_updates",
+        desc: "check GitHub for a newer plat release",
+        default_hint: None,
+    },
+    PaletteItem {
+        cmd: Command::UpdatePlat,
+        name: "update_plat",
+        desc: "download, verify and install the latest plat release",
+        default_hint: None,
+    },
+    PaletteItem {
         cmd: Command::CodeAction,
         name: "code_action",
         desc: "apply a code action from the language server",
@@ -733,6 +886,10 @@ pub enum Command {
     MoveLineUp,
     /// Move current line/selection down one line (Alt-Down)
     MoveLineDown,
+    /// Query GitHub releases once for a newer plat (issue #107)
+    CheckUpdates,
+    /// Download, checksum-verify and install the latest release (#107)
+    UpdatePlat,
 }
 
 /// Overlay lookup: pending capture FIRST, then user keymap, then builtin lookup.
@@ -951,9 +1108,9 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
             KeyCode::Esc => Some(Command::EnterActionMode),
             // self-insert: any printable glyph regardless of SHIFT (some terminals
             // tag base chars with SHIFT; others send the shifted glyph directly)
-            KeyCode::Char(c) if typed_char(key.code, key.modifiers).is_some() => {
-                Some(Command::InsertChar(typed_char(key.code, key.modifiers).unwrap_or(c)))
-            }
+            KeyCode::Char(c) if typed_char(key.code, key.modifiers).is_some() => Some(
+                Command::InsertChar(typed_char(key.code, key.modifiers).unwrap_or(c)),
+            ),
             KeyCode::Char('a') if key.modifiers == KeyModifiers::CONTROL => {
                 Some(Command::Move(Motion::LineStart, Select::Move))
             }
@@ -1004,7 +1161,11 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
                 Some(Command::MatchBracket)
             }
             KeyCode::Char('?') => Some(Command::Help),
-            KeyCode::Char(':') if key.modifiers == KeyModifiers::NONE || key.modifiers == KeyModifiers::SHIFT => Some(Command::CommandPrefix),
+            KeyCode::Char(':')
+                if key.modifiers == KeyModifiers::NONE || key.modifiers == KeyModifiers::SHIFT =>
+            {
+                Some(Command::CommandPrefix)
+            }
             KeyCode::Char(';') => Some(Command::CommandPrefix), // Shift-; on US keyboards might arrive as Char(';')
             KeyCode::Char('[') if plain => Some(Command::PrevDiagnostic),
             KeyCode::Char(']') if plain => Some(Command::NextDiagnostic),
@@ -1087,11 +1248,9 @@ pub fn lookup_sidebar(key: &KeyEvent) -> Option<Command> {
         KeyCode::End => Some(Command::SidebarMove(Motion::LineEnd)),
         KeyCode::Right => Some(Command::SidebarExpand),
         KeyCode::Left => Some(Command::SidebarCollapseOrParent),
-        KeyCode::Char(c) if typed_char(key.code, key.modifiers).is_some() => {
-            Some(Command::SidebarInput(
-                typed_char(key.code, key.modifiers).unwrap_or(c),
-            ))
-        }
+        KeyCode::Char(c) if typed_char(key.code, key.modifiers).is_some() => Some(
+            Command::SidebarInput(typed_char(key.code, key.modifiers).unwrap_or(c)),
+        ),
         _ => None,
     }
 }
@@ -1113,11 +1272,9 @@ pub fn lookup_prompt(key: &KeyEvent) -> Option<Command> {
                 _ => None,
             }
         }
-        KeyCode::Char(c) if typed_char(key.code, key.modifiers).is_some() => {
-            Some(Command::PromptChar(
-                typed_char(key.code, key.modifiers).unwrap_or(c),
-            ))
-        }
+        KeyCode::Char(c) if typed_char(key.code, key.modifiers).is_some() => Some(
+            Command::PromptChar(typed_char(key.code, key.modifiers).unwrap_or(c)),
+        ),
         _ => None,
     }
 }
@@ -1135,6 +1292,17 @@ fn format_document_name_maps() {
             .any(|i| i.name == "recent_files" && i.cmd == Command::RecentFiles),
         "recent_files is palette-listed so it is discoverable"
     );
+    // self-update commands (#107): palette-listed and colon-reachable
+    for (name, cmd) in [
+        ("check_for_updates", Command::CheckUpdates),
+        ("update_plat", Command::UpdatePlat),
+    ] {
+        assert_eq!(command_by_name(name), Some(cmd), "{name} colon command");
+        assert!(
+            PALETTE_ITEMS.iter().any(|i| i.name == name && i.cmd == cmd),
+            "{name} is palette-listed"
+        );
+    }
 }
 
 #[test]
@@ -1318,6 +1486,8 @@ pub fn command_by_name(name: &str) -> Option<Command> {
         "move_line_up" => Some(Command::MoveLineUp),
         "move_line_down" => Some(Command::MoveLineDown),
         "recent_files" => Some(Command::RecentFiles),
+        "check_for_updates" => Some(Command::CheckUpdates),
+        "update_plat" => Some(Command::UpdatePlat),
         "code_action" => Some(Command::CodeAction),
         "hover" => Some(Command::Hover),
         "rename" => Some(Command::RenamePrompt),
@@ -1604,7 +1774,11 @@ mod tests {
     #[test]
     fn shift_only_commands_use_shifted_glyphs() {
         assert_eq!(
-            lookup(Mode::Action, None, &key(KeyCode::Char('n'), KeyModifiers::SHIFT)),
+            lookup(
+                Mode::Action,
+                None,
+                &key(KeyCode::Char('n'), KeyModifiers::SHIFT)
+            ),
             Some(Command::FindPrev),
             "Shift+N must work when the terminal reports the base letter"
         );
@@ -1661,7 +1835,10 @@ mod tests {
     #[test]
     fn typed_char_ignores_non_shift_text_modifiers() {
         assert_eq!(
-            typed_char(KeyCode::Char('a'), KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+            typed_char(
+                KeyCode::Char('a'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT
+            ),
             None
         );
         assert_eq!(
@@ -1669,7 +1846,10 @@ mod tests {
             None
         );
         assert_eq!(
-            typed_char(KeyCode::Char('a'), KeyModifiers::SUPER | KeyModifiers::SHIFT),
+            typed_char(
+                KeyCode::Char('a'),
+                KeyModifiers::SUPER | KeyModifiers::SHIFT
+            ),
             None
         );
     }
@@ -1697,12 +1877,20 @@ mod tests {
     #[test]
     fn shift_only_self_insert_uses_shifted_glyphs() {
         assert_eq!(
-            lookup(Mode::Edit, None, &key(KeyCode::Char('a'), KeyModifiers::SHIFT)),
+            lookup(
+                Mode::Edit,
+                None,
+                &key(KeyCode::Char('a'), KeyModifiers::SHIFT)
+            ),
             Some(Command::InsertChar('A')),
             "Shift+a must type A when the terminal reports the base letter"
         );
         assert_eq!(
-            lookup(Mode::Edit, None, &key(KeyCode::Char('9'), KeyModifiers::SHIFT)),
+            lookup(
+                Mode::Edit,
+                None,
+                &key(KeyCode::Char('9'), KeyModifiers::SHIFT)
+            ),
             Some(Command::InsertChar('(')),
             "Shift+9 must type ( when the terminal reports the base digit"
         );
@@ -1915,7 +2103,11 @@ mod tests {
     #[test]
     fn alt_s_routes_symbols_and_ctrl_o_suspends() {
         assert_eq!(
-            lookup(Mode::Edit, None, &key(KeyCode::Char('o'), KeyModifiers::CONTROL)),
+            lookup(
+                Mode::Edit,
+                None,
+                &key(KeyCode::Char('o'), KeyModifiers::CONTROL)
+            ),
             Some(Command::Suspend)
         );
         assert_eq!(
@@ -1930,10 +2122,7 @@ mod tests {
             lookup(
                 Mode::Edit,
                 None,
-                &key(
-                    KeyCode::Char('s'),
-                    KeyModifiers::ALT
-                )
+                &key(KeyCode::Char('s'), KeyModifiers::ALT)
             ),
             Some(Command::FileSymbols)
         );
@@ -1941,10 +2130,7 @@ mod tests {
             lookup(
                 Mode::Action,
                 None,
-                &key(
-                    KeyCode::Char('s'),
-                    KeyModifiers::ALT
-                )
+                &key(KeyCode::Char('s'), KeyModifiers::ALT)
             ),
             Some(Command::FileSymbols)
         );
@@ -2989,7 +3175,7 @@ mod task7_lsp_tests {
     #[cfg(target_os = "macos")]
     fn platform_defaults_macos_has_native_keybindings() {
         let defaults = default_keymap_for_platform();
-        
+
         // Verify core macOS commands are present with SUPER modifier (Cmd-key in kitty protocol)
         assert_eq!(
             defaults.get(&(KeyCode::Char('s'), KeyModifiers::SUPER)),

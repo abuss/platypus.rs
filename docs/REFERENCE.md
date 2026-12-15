@@ -276,6 +276,8 @@ An unknown command prints `unknown command: <x>` in the echo line.
 | `help` | show context-sensitive keybindings | `?` |
 | `format_document` | format buffer via configured formatter or language server | — |
 | `recent_files` | open a recently opened file | — |
+| `check_for_updates` | check GitHub for a newer plat release | — |
+| `update_plat` | download, verify (sha256) and install the latest release | — |
 | `code_action` | apply a code action from the language server | `C-.` |
 | `diagnostics` | list LSP diagnostics for the current buffer | — |
 | `toggle_terminal` | show/hide terminal pane | `C-\` |
@@ -322,6 +324,7 @@ is the fix when LSP looks wedged or after a `:cd`.
   new_buffer close_buffer next_buffer prev_buffer open_sidebar_tree
   open_sidebar_picker global_search markdown_preview format_document
   recent_files code_action diagnostics resize_sidebar.grow resize_sidebar.shrink
+  check_for_updates update_plat
   toggle_terminal lazygit resize_terminal.grow resize_terminal.shrink indent
   insert_newline backspace delete enter_action_mode enter_edit_mode
   prev_diagnostic next_diagnostic completion goto_def jump_back`
@@ -375,6 +378,12 @@ Scans also honor the root's `.gitignore` and always skip the defaults:
 | Key | Type / default | Meaning |
 |---|---|---|
 | `mouse` | bool / `true` | capture clicks/wheel/drags. `false` leaves the mouse to the terminal (native drag-select still works) |
+
+### `[update]`
+
+| Key | Type / default | Meaning |
+|---|---|---|
+| `check` | bool / `false` | opt-in phone-home: once per session at startup, query GitHub releases and toast when a newer `plat` exists. Never contacts the network unless this is on; `:check_for_updates` and `:update_plat` work regardless (`#107`) |
 
 ### `[lsp]` — language servers
 

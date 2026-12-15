@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::collections::{BTreeMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -129,12 +129,27 @@ impl Default for UiCfg {
     }
 }
 
+/// `[update]`: self-update / update check (issue #107).
+#[derive(Clone, Debug)]
+pub struct UpdateCfg {
+    /// Check GitHub releases once per session at startup. Default OFF:
+    /// phone-home is strictly opt-in.
+    pub check: bool,
+}
+
+impl Default for UpdateCfg {
+    fn default() -> Self {
+        UpdateCfg { check: false }
+    }
+}
+
 /// Parsed configuration combining editor, sidebar, key mappings, and LSP servers
 #[derive(Clone, Debug)]
 pub struct Config {
     pub editor: EditorCfg,
     pub sidebar: SidebarCfg,
     pub ui: UiCfg,
+    pub update: UpdateCfg,
     pub keys: crate::keymap::KeyMap,
     pub lsp: LspCfg,
     /// `[formatting]`: external formatter commands per language. Same value
@@ -150,6 +165,7 @@ impl Config {
             editor: EditorCfg::default(),
             sidebar: SidebarCfg::default(),
             ui: UiCfg::default(),
+            update: UpdateCfg::default(),
             keys: crate::keymap::default_keymap_for_platform(),
             lsp: BTreeMap::new(),
             formatting: BTreeMap::new(),
@@ -210,6 +226,13 @@ struct RawUi {
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
+struct RawUpdate {
+    #[serde(default)]
+    check: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 struct RawConfig {
     #[serde(default)]
     editor: Option<RawEditor>,
@@ -217,6 +240,8 @@ struct RawConfig {
     sidebar: Option<RawSidebar>,
     #[serde(default)]
     ui: Option<RawUi>,
+    #[serde(default)]
+    update: Option<RawUpdate>,
     #[serde(default)]
     keys: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -378,11 +403,17 @@ pub fn from_str(text: &str) -> Result<Config, ConfigError> {
         }
     }
 
+    if let Some(update) = raw.update {
+        if let Some(check) = update.check {
+            cfg.update.check = check;
+        }
+    }
+
     // Apply keys with merge: start with platform defaults, then override with user config
     if let Some(keys) = raw.keys {
         // Don't create an empty map — START with platform defaults and merge user keys on top
-        let mut parsed_keys = cfg.keys.clone();  // Start with platform defaults
-        let mut user_keys = crate::keymap::KeyMap::new();  // Track user config keys for duplicate detection
+        let mut parsed_keys = cfg.keys.clone(); // Start with platform defaults
+        let mut user_keys = crate::keymap::KeyMap::new(); // Track user config keys for duplicate detection
         for (spec_str, cmd_str) in keys {
             // Parse the key spec
             let key_spec = crate::keymap::parse_key_spec(&spec_str).map_err(|msg| ConfigError {
@@ -416,7 +447,7 @@ pub fn from_str(text: &str) -> Result<Config, ConfigError> {
                 });
             }
             user_keys.insert(key_spec, command);
-            
+
             // Override defaults with user config
             parsed_keys.insert(key_spec, command);
         }
@@ -609,9 +640,15 @@ ignore = ["dist", "*.min.js"]
         assert_eq!(cfg.sidebar.width, 32);
         // On macOS, keys are populated with platform defaults; on Linux/Windows they're empty
         #[cfg(target_os = "macos")]
-        assert!(!cfg.keys.is_empty(), "macOS should have platform-specific defaults");
+        assert!(
+            !cfg.keys.is_empty(),
+            "macOS should have platform-specific defaults"
+        );
         #[cfg(not(target_os = "macos"))]
-        assert!(cfg.keys.is_empty(), "Linux/Windows should start with empty keys");
+        assert!(
+            cfg.keys.is_empty(),
+            "Linux/Windows should start with empty keys"
+        );
         assert!(cfg.lsp.is_empty());
     }
 
@@ -971,6 +1008,16 @@ mod ui_tests {
         assert!(from_str("").unwrap().ui.mouse, "mouse on by default");
         assert!(!from_str("[ui]\nmouse = false\n").unwrap().ui.mouse);
         assert!(from_str("[ui]\nmouse = true\n").unwrap().ui.mouse);
+    }
+
+    #[test]
+    fn update_check_is_opt_in() {
+        assert!(
+            !from_str("").unwrap().update.check,
+            "phone-home off by default"
+        );
+        assert!(from_str("[update]\ncheck = true\n").unwrap().update.check);
+        assert!(!from_str("[update]\ncheck = false\n").unwrap().update.check);
     }
     // --- [formatting] table: external formatter commands (#follow-up to the
     // pylsp-vs-ruff question). Same value semantics as [lsp], but NO defaults:
