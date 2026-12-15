@@ -6,7 +6,6 @@ pub mod gitignore;
 pub mod input;
 pub mod keymap;
 pub mod lsp;
-pub mod symbols;
 pub mod picker;
 pub mod preview;
 pub mod prompt;
@@ -14,12 +13,14 @@ pub mod recent;
 pub mod render;
 pub mod search;
 pub mod sidebar;
+pub mod symbols;
 pub mod syntax;
 pub mod terminal;
 pub mod theme;
 pub mod toast;
 pub mod tree;
 pub mod undo;
+pub mod update;
 pub mod watch;
 
 use terminal::encode_key;
@@ -49,14 +50,14 @@ fn mouse_capture(on: bool) {
 fn kitty_keyboard(on: bool) {
     // kitty keyboard protocol: Enable DISAMBIGUATE_ESCAPE_CODES + REPORT_ALL_KEYS_AS_ESCAPE_CODES
     // to get proper Shift-Ctrl disambiguation AND Super/Cmd key reporting on macOS.
-    // 
+    //
     // DISAMBIGUATE_ESCAPE_CODES: Splits control-byte aliases (Shift-Ctrl chords arrive distinct,
     // Ctrl-, and Ctrl-\ stop colliding at 0x1c). press/repeat semantics stay as-is.
     //
     // REPORT_ALL_KEYS_AS_ESCAPE_CODES: Enables Super/Cmd key reporting via CSI sequences.
     // On macOS in kitty/WezTerm/iTerm2/Alacritty, this allows Cmd-key detection.
     //
-    // Unsupported terminals ignore both sequences (CSI > u / CSI < u are unrecognized 
+    // Unsupported terminals ignore both sequences (CSI > u / CSI < u are unrecognized
     // DCS-prefixed CSI — dropped silently).
     use crossterm::event::{
         KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
@@ -64,10 +65,7 @@ fn kitty_keyboard(on: bool) {
     if on {
         let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
             | KeyboardEnhancementFlags::REPORT_ALL_KEYS_AS_ESCAPE_CODES;
-        let _ = crossterm::execute!(
-            std::io::stdout(),
-            PushKeyboardEnhancementFlags(flags)
-        );
+        let _ = crossterm::execute!(std::io::stdout(), PushKeyboardEnhancementFlags(flags));
     } else {
         let _ = crossterm::execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
     }
@@ -101,6 +99,9 @@ pub fn run() {
     };
     let no_args = paths.is_empty();
     let mut app = app::App::new_with_config(paths, config);
+    if app.config.update.check {
+        app.start_update_check(); // #107: opt-in phone-home, once per session
+    }
     if no_args {
         app.maybe_boot_recent_picker(); // issue #37: no files named -> recent picker, not blank scratch
     }
@@ -135,6 +136,7 @@ pub fn run() {
         app.pump_git_marks();
         app.lsp_pump();
         app.ext_format_pump();
+        app.update_pump();
         app.lsp_sync_pass(std::time::Instant::now());
         // Pump PTY output every loop iteration so the terminal screen stays fresh.
         if let Some(term) = &mut app.terminal {

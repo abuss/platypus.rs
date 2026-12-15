@@ -42,6 +42,16 @@ pub struct ExtFormatPending {
     pub rx: std::sync::mpsc::Receiver<Result<String, String>>,
 }
 
+/// What a spawned update thread (#107) was asked to do, and how loud its
+/// answer is: Check = startup phone-home, toasts ONLY when a newer version
+/// exists; CheckExplicit/Install (palette) always report to a toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateJob {
+    Check,
+    CheckExplicit,
+    Install,
+}
+
 /// Does a typed char open the completion popup (#103)? Ports the Go port's
 /// StartsCompletion rules: word runs must not start with a digit; "dot"
 /// mode only fires on `.` and words right after one.
@@ -192,6 +202,8 @@ pub struct App {
     pub git_requested: HashSet<PathBuf>,
     /// #12: ignore-rule context of the live tree sidebar (lazy per-dir scans).
     pub tree_ctx: Option<crate::tree::ScanCtx>,
+    /// In-flight update job (#107): result channel + what to do with it.
+    pub update_job: Option<(std::sync::mpsc::Receiver<Result<String, String>>, UpdateJob)>,
     /// Reopen memory (#45 UX): (root, expanded dirs, cursor path) of the last
     /// live tree browser, restored when the same root is re-opened — close
     /// then Ctrl-B again shows the tree you left, not a bare root.
@@ -574,6 +586,7 @@ impl App {
             git_jobs: HashMap::new(),
             git_requested: HashSet::new(),
             tree_ctx: None,
+            update_job: None,
             tree_memory: None,
         };
         app.refresh_branch();
@@ -3930,6 +3943,8 @@ impl App {
                 });
             }
             RecentFiles => self.open_recent_menu(),
+            CheckUpdates => self.start_update(UpdateJob::CheckExplicit),
+            UpdatePlat => self.start_update(UpdateJob::Install),
             Nop => {}
             OpenSidebarTree => self.open_sidebar(crate::sidebar::SidebarMode::TreeBrowser),
             OpenSidebarPicker => self.open_sidebar(crate::sidebar::SidebarMode::FuzzyPicker),
@@ -5883,6 +5898,71 @@ impl App {
             self.quit = true;
         } else {
             self.close_active();
+        }
+    }
+
+    /// Spawn the #107 worker: one update job at a time. The thread does all
+    /// network work (curl subprocesses) and reports via the channel; nothing
+    /// here blocks the event loop.
+    pub fn start_update(&mut self, kind: UpdateJob) {
+        if self.update_job.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let current = env!("CARGO_PKG_VERSION").to_string();
+        std::thread::spawn(move || {
+            let msg: Result<String, String> = match crate::update::latest_release() {
+                Err(e) => Err(format!("update check failed: {e}")),
+                Ok(rel) => match kind {
+                    UpdateJob::Install => match crate::update::install(&rel) {
+                        Ok(()) => Ok(format!(
+                            "plat {} installed — restart plat to run the new version",
+                            rel.version
+                        )),
+                        Err(e) => Err(format!("update failed: {e}")),
+                    },
+                    _ => {
+                        if crate::update::is_newer(&current, &rel.version) {
+                            Ok(format!("plat {} available — run :update_plat", rel.version))
+                        } else if kind == UpdateJob::Check {
+                            // silent startup phone-home: no news, no toast
+                            return;
+                        } else {
+                            Err(format!("plat {current} is the latest release"))
+                        }
+                    }
+                },
+            };
+            let _ = tx.send(msg);
+        });
+        self.update_job = Some((rx, kind));
+    }
+
+    /// Startup variant, called from the run loop only when [update] check is
+    /// on. Strictly opt-in phone-home: once per session, quiet unless newer.
+    pub fn start_update_check(&mut self) {
+        self.start_update(UpdateJob::Check);
+    }
+
+    /// Drain the update worker's answer into a toast; drop the job once the
+    /// thread is done (channel closed) so a later check can spawn.
+    pub fn update_pump(&mut self) {
+        let Some((rx, kind)) = self.update_job.as_ref() else {
+            return;
+        };
+        let loud = *kind != UpdateJob::Check;
+        match rx.try_recv() {
+            Ok(m) => {
+                if loud || m.is_ok() {
+                    match m {
+                        Ok(text) => self.toast(text),
+                        Err(text) => self.toast(text),
+                    }
+                }
+                self.update_job = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.update_job = None,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 
@@ -13436,5 +13516,72 @@ mod snippet_session_tests {
         let s = app.snippet_session.as_ref().unwrap();
         assert_eq!(s.stops[0].start, 0);
         assert_eq!(sel(&app), Some((0, 1)));
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn update_pump_toasts_newer_version_and_clears_job() {
+        let mut app = App::new(vec![]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.update_job = Some((rx, UpdateJob::Check));
+        tx.send(Ok("plat 9.9.9 available — run :update_plat".into()))
+            .unwrap();
+        app.update_pump();
+        assert!(
+            app.toasts.iter().any(|t| t.text.contains("9.9.9")),
+            "newer release surfaces as a toast"
+        );
+        assert!(app.update_job.is_none(), "job cleared once answered");
+    }
+
+    #[test]
+    fn startup_check_is_silent_when_there_is_no_update() {
+        let mut app = App::new(vec![]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.update_job = Some((rx, UpdateJob::Check));
+        tx.send(Err("plat 0.0.1 is the latest release".into()))
+            .unwrap();
+        app.update_pump();
+        assert!(app.toasts.is_empty(), "phone-home never nags");
+        assert!(app.update_job.is_none());
+    }
+
+    #[test]
+    fn explicit_check_and_install_report_failures() {
+        for kind in [UpdateJob::CheckExplicit, UpdateJob::Install] {
+            let mut app = App::new(vec![]);
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.update_job = Some((rx, kind));
+            tx.send(Err("update check failed: no network".into()))
+                .unwrap();
+            app.update_pump();
+            assert!(
+                app.toasts.iter().any(|t| t.text.contains("no network")),
+                "{kind:?} surfaces errors"
+            );
+        }
+    }
+
+    #[test]
+    fn update_pump_idle_is_noop() {
+        let mut app = App::new(vec![]);
+        app.update_pump();
+        assert!(app.toasts.is_empty());
+    }
+
+    #[test]
+    fn palette_commands_spawn_a_job_once() {
+        let mut app = App::new(vec![]);
+        app.handle_command(crate::keymap::Command::CheckUpdates);
+        assert!(app.update_job.is_some(), ":check-for-updates starts a job");
+        let first = app.update_job.is_some();
+        app.handle_command(crate::keymap::Command::CheckUpdates);
+        assert!(first && app.update_job.is_some(), "one job at a time");
+        app.handle_command(crate::keymap::Command::UpdatePlat);
+        assert!(app.update_job.is_some());
     }
 }
