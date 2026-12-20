@@ -590,7 +590,7 @@ pub const PALETTE_ITEMS: &[PaletteItem] = &[
     PaletteItem {
         cmd: Command::MarkdownPreview,
         name: "markdown_preview",
-        desc: "preview markdown (glow)",
+        desc: "preview markdown",
         default_hint: None,
     },
     PaletteItem {
@@ -835,7 +835,7 @@ pub enum Command {
     OpenSidebarPicker,
     /// Global workspace search via `rg` (#15): results sidebar streaming hits.
     GlobalSearch,
-    /// Markdown preview via glow (issue #2): :preview / palette.
+    /// Markdown preview (issue #2, native #109): :preview / palette.
     MarkdownPreview,
     FormatDocument,
     SidebarMove(Motion),
