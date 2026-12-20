@@ -79,7 +79,8 @@ pub struct Document {
     /// of the markdown buffer this preview renders. Re-previewing the same
     /// file replaces this buffer instead of stacking a new one.
     pub preview_source: Option<PathBuf>,
-    /// Style ranges captured from glow's SGR output when this buffer is a
+    /// Style ranges from the native markdown preview renderer (#109) when
+    /// this buffer is a
     /// markdown preview (char-col coords into rope). Empty otherwise.
     pub preview_styles: Vec<crate::syntax::FrameSpan>,
 }
