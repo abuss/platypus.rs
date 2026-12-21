@@ -1,6 +1,6 @@
 [package]
 name = "plat"
-version = "0.3.3" # must match the release tag; enforced by .github/workflows/release.yml
+version = "0.3.4" # must match the release tag; enforced by .github/workflows/release.yml
 edition = "2024"
 
 [dependencies]

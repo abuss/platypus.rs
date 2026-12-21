@@ -246,7 +246,7 @@ your terminal actually sends.
 | `:cd <dir>` | change plat's cwd **and re-root the tree sidebar** there (`~` expands; LSP servers keep their old root until files reload) |
 | `:term` | toggle the embedded terminal pane |
 | `:git` | open the lazygit overlay (needs `lazygit` on PATH) |
-| `:preview` | markdown preview (built-in) |
+| `:preview` | markdown preview (needs `glow`) |
 | `:format` | format the buffer via `[formatting]` or the LSP server |
 | `:codeaction` | LSP code-action picker for the selection/caret |
 | `:diagnostics` | list LSP diagnostics for the current buffer |
@@ -271,7 +271,7 @@ An unknown command prints `unknown command: <x>` in the echo line.
 | `open_file` | fuzzy file picker | `C-p` |
 | `file_tree` | browse project files | `C-b` |
 | `global_search` | search project (rg) | `A-f` |
-| `markdown_preview` | preview markdown | — |
+| `markdown_preview` | preview markdown (glow) | — |
 | `match_bracket` | jump to the matching bracket | `%` |
 | `help` | show context-sensitive keybindings | `?` |
 | `format_document` | format buffer via configured formatter or language server | — |
@@ -585,10 +585,9 @@ spawned, full-text sync.
 
 ### Markdown preview (`:preview`)
 
-Renders the active `.md` buffer with plat's built-in markdown renderer
-(pulldown-cmark, no external binary) into a preview buffer; headings,
-emphasis, lists, code, quotes, tables — styled with buffer spans.
-Re-previewing the same file replaces its preview instead of stacking.
+Renders the active `.md` buffer through **glow** (must be on PATH) into a
+read-only preview buffer; re-previewing the same file replaces its preview
+instead of stacking.
 
 ### Recently opened files
 

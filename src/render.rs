@@ -940,9 +940,8 @@ pub fn draw(f: &mut Frame, app: &App) {
                 syntax.spans(),
             );
         }
-        // preview buffers carry the markdown renderer's colors as captured
-        // style ranges; once the buffer is edited the coords no longer match
-        // the render, so drop
+        // preview buffers carry glow's colors as captured style ranges; once
+        // the buffer is edited the coords no longer match the render, so drop
         // them (they come back on the next :preview re-render)
         if !doc.dirty {
             paint_line_spans(

@@ -333,9 +333,9 @@ edit it, Enter sends `textDocument/rename`, Esc cancels without a request.
 ## Markdown preview
 
 `:preview` (colon command) or the command palette renders the current
-markdown buffer with plat's built-in renderer (pulldown-cmark, issue #109 —
-no external binary needed) into a plain-text buffer: headings, lists,
-emphasis, code, blockquotes, tables — with colors (256-color + bold) carried
+markdown buffer through [glow](https://github.com/charmbracelet/glow)
+(`glow` must be on PATH) into a plain-text buffer: headings, lists,
+emphasis — all rendered by glow, with its colors (256-color + bold) carried
 into the buffer as styles. Works on
 `.md`/`.markdown` files and on unsaved scratch buffers; anything else gets
 a status hint instead.
@@ -349,9 +349,10 @@ a status hint instead.
   in place (edit → re-preview is a refresh, not buffer pile-up).
 - `:preview` on a preview buffer is refused (`already a preview`).
 - Wrapped at the current editor width; resize + re-preview to rewrap.
-- Built in, not an external program (#109): the markdown renderer runs
-  in-process (pulldown-cmark parse → styled lines); no subprocess, no
-  ANSI round-trip.
+- External program, not built in: glow stays the markdown renderer — plat
+  just pipes stdin and strips SGR (a ~100 ms blocking spawn; if huge docs
+  ever lag the loop, the search module's thread+mpsc pattern is the upgrade
+  path).
 
 ## Configuration
 
