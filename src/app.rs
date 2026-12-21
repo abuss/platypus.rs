@@ -3955,7 +3955,7 @@ impl App {
             // Workspace symbols (Ctrl-Shift-O)
             WorkspaceSymbols => self.open_sidebar(crate::sidebar::SidebarMode::WorkspaceSymbols),
             // :preview / palette (issue #2): render the current markdown buffer
-            // through glow into a preview buffer (re-preview replaces in place).
+            // in-process into a preview buffer (re-preview replaces in place).
             MarkdownPreview => self.preview_markdown(),
             FormatDocument => self.format_document(),
             ToggleLineComment => self.toggle_line_comment(),
@@ -4898,9 +4898,9 @@ impl App {
         }
     }
 
-    /// Markdown preview (issue #2): render the active markdown buffer through
-    /// glow into a tagged preview buffer. Re-previewing the SAME file replaces
-    /// its existing preview buffer instead of stacking another one.
+    /// Markdown preview (issue #2, native renderer #109): render the active
+    /// markdown buffer into a tagged preview buffer. Re-previewing the SAME
+    /// file replaces its existing preview buffer instead of stacking another.
     fn preview_markdown(&mut self) {
         // previewing a preview buffer would stack lookalikes — block it
         if self.doc().preview_source.is_some() {
@@ -4937,13 +4937,7 @@ impl App {
             .saturating_sub(sidebar_w)
             .saturating_sub(10)
             .max(40) as usize;
-        let (text, styles) = match crate::preview::render_markdown_styled(&source, width) {
-            Ok(t) => t,
-            Err(e) => {
-                self.status = Some((e, true));
-                return;
-            }
-        };
+        let (text, styles) = crate::preview::render_markdown_styled(&source, width);
         // replace an existing preview of this same file, if any
         if let Some(sp) = &src_path {
             if let Some(i) = self
@@ -12163,9 +12157,8 @@ mod preview_tests {
     use crate::keymap::Command;
 
     #[test]
-    #[ignore]
     fn preview_opens_tags_and_replaces_not_accumulates() {
-        // real glow fixture (dev machine), like rg for search
+        // native renderer: no external fixture needed (#109)
         let dir = std::env::temp_dir().join(format!("plat_prev_{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let md = dir.join("x.md");
@@ -12228,7 +12221,6 @@ mod preview_tests {
     }
 
     #[test]
-    #[ignore]
     fn preview_scratch_buffer_allowed() {
         let mut app = App::new(vec![]); // scratch [No name] active
         app.doc_mut().rope = ropey::Rope::from_str("# Scratch **md**");
