@@ -226,8 +226,20 @@ Ghostty). Legacy terminals send the same byte as the unshifted chord, so
 buffer-end there is `Ctrl-.`, and the byte for `Ctrl-,` is byte-identical
 to `Ctrl-\` (0x1c) — on legacy terminals it is the terminal-pane toggle,
 never buffer navigation. `Ctrl-]` arrives as `Ctrl-5` on legacy terminals.
-`key_debug = true` echoes raw key events in the status bar to triage what
-your terminal actually sends.
+`key_debug = true` echoes readable chords (e.g. `Ctrl-6 (legacy Ctrl-. /
+Ctrl-^ byte)`) in the status bar to triage what your terminal actually
+sends.
+
+The first time plat sees each legacy spelling in a session, it also shows
+a one-line status note explaining what the byte triggers and the fallback
+for the shadowed action:
+
+| You pressed | Legacy byte arrives as | plat runs | Fallback for what you meant |
+|---|---|---|---|
+| `Ctrl-.` (code actions) | `Ctrl-6` (0x1e) | buffer end | `:codeaction` or the command palette (kitty-protocol terminals only) |
+| `Ctrl-\` (terminal toggle) | `Ctrl-4` (0x1c) | terminal pane toggle | — already works; note that `Ctrl-,` (buffer start) is unreachable via chord here, use `gg`/`Home` |
+| `Ctrl-,` (buffer start) | `Ctrl-4` (0x1c) | terminal pane toggle | same as above |
+| `Ctrl-]` (go to definition) | `Ctrl-5` (0x1d) | go to definition | — already works |
 
 ---
 
@@ -356,7 +368,7 @@ theme never crashes the editor.
 | `indent_width` | int / `2` | Tab width (chars); clamped to ≤ 8 |
 | `syntax` | bool / `true` | tree-sitter syntax highlighting |
 | `theme` | string / `"dark"` | palette name: `"dark"`, `"light"`, or a `themes/<name>.toml` file |
-| `key_debug` | bool / `false` | echo each raw key event into the status bar (binding triage) |
+| `key_debug` | bool / `false` | echo each key as a readable chord in the status bar (binding triage) |
 | `git_gutter` | bool / `true` | diff-marker column left of the gutter (see git notes) |
 | `terminal_height` | int / `10` | terminal pane height in rows (clamped 3 … (rows−2)/2) |
 | `format_on_save` | bool / `false` | run the formatter after every save (`:w`, `Ctrl-S`) |
