@@ -1474,3 +1474,73 @@ fn test_rename_cancel_sends_nothing() {
     );
     app.lsp.shutdown_all();
 }
+
+// #79: the mock declares incremental sync; plat's delta must round-trip.
+#[test]
+fn test_incremental_sync_declared_and_delta_round_trips() {
+    let root = temp_root();
+    let doc_path = root.join("main.rs");
+    std::fs::write(&doc_path, "fn main() { alpha }\n").unwrap();
+    let doc_uri = format!("file://{}", doc_path.display());
+
+    let mut hub = LspHub::default();
+    hub.ensure("rust", &root, &mock_cmd());
+    wait_event(
+        &mut hub,
+        |e| matches!(e, LspEvent::Ready { .. }),
+        Duration::from_millis(500),
+    )
+    .expect("Ready");
+    assert_eq!(
+        hub.sync_kind("rust", &root),
+        Some(2),
+        "mock must advertise incremental sync"
+    );
+
+    hub.notify(
+        "rust",
+        &root,
+        "textDocument/didOpen",
+        serde_json::json!({
+            "textDocument": {
+                "uri": doc_uri,
+                "languageId": "rust",
+                "version": 1,
+                "text": "fn main() { alpha }\n"
+            }
+        }),
+    );
+    // one-char ranged delta, the shape plat sends for Incremental servers
+    hub.notify(
+        "rust",
+        &root,
+        "textDocument/didChange",
+        serde_json::json!({
+            "textDocument": { "uri": doc_uri, "version": 2 },
+            "contentChanges": [{
+                "range": { "start": { "line": 0, "character": 13 }, "end": { "line": 0, "character": 14 } },
+                "text": "b"
+            }]
+        }),
+    );
+    let ev = wait_event(
+        &mut hub,
+        |e| {
+            matches!(e, LspEvent::Diagnostics { diags, .. }
+                if diags.iter().any(|d| d.message.contains("v2")))
+        },
+        Duration::from_millis(500),
+    )
+    .expect("versioned Diagnostics event");
+    if let LspEvent::Diagnostics { diags, .. } = ev {
+        let joined = diags
+            .iter()
+            .map(|d| d.message.as_str())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            joined.contains("incr 1"),
+            "mock must see a 1-char ranged delta, got: {joined}"
+        );
+    }
+}
