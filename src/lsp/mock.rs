@@ -25,7 +25,7 @@ pub fn serve() {
             Some("initialize") => {
                 let result = json!({
                     "capabilities": {
-                        "textDocumentSync": 1,
+                        "textDocumentSync": 2,
                         "completionProvider": {},
                         "definitionProvider": true,
                         "documentFormattingProvider": true,
@@ -76,6 +76,22 @@ pub fn serve() {
                 let version = msg["params"]["textDocument"]["version"]
                     .as_i64()
                     .unwrap_or(0);
+                // Echo the change shape (#79): incr = ranged delta, full = full text.
+                let first = msg["params"]["contentChanges"]
+                    .get(0)
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let (mode, delta_len) = match first["text"].as_str() {
+                    Some(t) => (
+                        if first.get("range").is_some() {
+                            "incr"
+                        } else {
+                            "full"
+                        },
+                        t.chars().count(),
+                    ),
+                    None => ("none", 0),
+                };
                 if !uri.is_empty() {
                     let diags = json!([
                         {
@@ -84,7 +100,7 @@ pub fn serve() {
                                 "end": {"line": 0, "character": 1}
                             },
                             "severity": 1,
-                            "message": format!("mock error v{}", version)
+                            "message": format!("mock error v{version} {mode} {delta_len}")
                         },
                         {
                             "range": {
