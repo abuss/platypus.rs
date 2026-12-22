@@ -26,9 +26,11 @@ with `isig/icanon/echo` re-enabled; checked under a pty).
 (`~/.config/platypus/config.toml`); if set and the file is missing, plat
 exits 1 with an error (never silently falls back to defaults).
 
-Set `[editor] key_debug = true` in the config to echo each raw key event
-into the status bar — for triaging what your terminal actually sends when a
-binding "doesn't work".
+Set `[editor] key_debug = true` in the config to echo each key as a
+readable chord (e.g. `Ctrl-6 (legacy Ctrl-. / Ctrl-^ byte)`) in the status
+bar — for triaging what your terminal actually sends when a binding
+"doesn't work". Legacy terminals also get a one-time status note per
+collision chord naming what the byte triggers and the fallback.
 
 Terminal paste (bracketed paste) inserts the pasted text at the cursor
 verbatim, newlines and tabs intact, as a single undo step.
@@ -363,7 +365,7 @@ uses built-in defaults. `PLAT_CONFIG` set to a missing file exits 1 with an erro
 [editor]
 line_numbers = true          # show line-number gutter (default true)
 indent_width = 2             # Tab inserts this many spaces (1–8, default 2)
-key_debug = false            # echo raw key events into the status bar
+key_debug = false            # echo keys as readable chords in the status bar
 terminal_height = 10         # embedded terminal pane height in rows (default 10, clamp 3..=(rows-2)/2)
 git_gutter = true            # git change markers in the gutter for repo files (default true)
 format_on_save = false       # ask the language server to format after C-s / :w (default false)
