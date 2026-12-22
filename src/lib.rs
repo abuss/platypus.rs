@@ -158,10 +158,13 @@ pub fn run() {
             match event {
                 crossterm::event::Event::Key(key) => {
                     if app.key_debug {
-                        app.status = Some((format!("{key:?}"), false));
+                        // Readable chord + legacy-byte parenthetical (#97); the
+                        // inline parenthetical replaces the separate hint.
+                        app.status = Some((keymap::describe_key(&key), false));
                     }
                     // Priority: Prompt → Palette → Completion → Terminal → Sidebar → Normal.
-                    match app.key_owner(&key) {
+                    let owner = app.key_owner(&key);
+                    match owner {
                         app::KeyOwner::Prompt => {
                             if let Some(cmd) = keymap::lookup_prompt(&key) {
                                 app.handle_command(cmd);
@@ -245,6 +248,14 @@ pub fn run() {
                                 app.pending = None;
                             }
                         }
+                    }
+                    // Explain legacy control-byte spellings once per session (#97),
+                    // only when plat itself consumed the key; key_debug already
+                    // shows the same fact inline.
+                    if !app.key_debug
+                        && matches!(owner, app::KeyOwner::Normal | app::KeyOwner::LegacyToggle)
+                    {
+                        app.note_legacy_key(&key);
                     }
                 }
                 crossterm::event::Event::Resize(w, h) => render::apply_resize(&mut app, (w, h)),

@@ -912,6 +912,96 @@ pub fn lookup_with(
     }
 }
 
+/// Human-readable spelling of a key chord, e.g. "Ctrl-Shift-F". For the
+/// control bytes that legacy terminals report as a digit (0x1c/0x1d/0x1e →
+/// Ctrl-4/5/6), the readable form names the intended chord instead of the
+/// accidental digit, so the key_debug echo tells the user what they pressed
+/// rather than what their terminal misreported.
+pub fn describe_key(key: &KeyEvent) -> String {
+    use KeyCode::*;
+    let mut out = String::new();
+    let mods = key.modifiers;
+    if mods.contains(KeyModifiers::CONTROL) {
+        out.push_str("Ctrl-");
+    }
+    if mods.contains(KeyModifiers::ALT) {
+        out.push_str("Alt-");
+    }
+    if mods.contains(KeyModifiers::SUPER) {
+        out.push_str("Super-");
+    }
+    if mods.contains(KeyModifiers::SHIFT) {
+        out.push_str("Shift-");
+    }
+    match key.code {
+        Char(' ') => out.push_str("Space"),
+        Char(c) => {
+            out.push(c.to_ascii_uppercase());
+            // Legacy terminals report control bytes 0x1c/0x1d/0x1e as digit
+            // chords; name the real spelling so key_debug is self-explanatory.
+            if mods == KeyModifiers::CONTROL
+                && let Some(paren) = legacy_ctrl_paren(c)
+            {
+                out.push_str(paren);
+            }
+        }
+        Enter => out.push_str("Enter"),
+        Tab => out.push_str("Tab"),
+        BackTab => out.push_str("BackTab"),
+        Backspace => out.push_str("Backspace"),
+        Delete => out.push_str("Delete"),
+        Insert => out.push_str("Insert"),
+        Left => out.push_str("Left"),
+        Right => out.push_str("Right"),
+        Up => out.push_str("Up"),
+        Down => out.push_str("Down"),
+        Home => out.push_str("Home"),
+        End => out.push_str("End"),
+        PageUp => out.push_str("PageUp"),
+        PageDown => out.push_str("PageDown"),
+        Esc => out.push_str("Esc"),
+        F(n) => out.push_str(&format!("F{n}")),
+        _ => out.push_str(&format!("{:?}", key.code)),
+    }
+    out
+}
+
+/// Parenthetical naming the real chord behind a legacy terminal's control
+/// byte: 0x1c (Ctrl-\ and Ctrl-, collide) reports as Ctrl-4, 0x1d (Ctrl-])
+/// as Ctrl-5, 0x1e (Ctrl-. and Ctrl-^) as Ctrl-6.
+fn legacy_ctrl_paren(digit: char) -> Option<&'static str> {
+    Some(match digit {
+        '4' => " (legacy Ctrl-\\ / Ctrl-, byte)",
+        '5' => " (legacy Ctrl-] byte)",
+        '6' => " (legacy Ctrl-. / Ctrl-^ byte)",
+        _ => return None,
+    })
+}
+
+/// One-line explanation shown the first time a legacy control-byte spelling
+/// arrives in a session, so the user learns which command their terminal's
+/// byte actually triggered and the fallback for the shadowed intent. Ctrl-5
+/// needs no note: the legacy Ctrl-] byte keeps the user's Go-to-Definition
+/// intent.
+pub fn legacy_alias_note(key: &KeyEvent) -> Option<&'static str> {
+    use KeyCode::*;
+    if !key.modifiers.contains(KeyModifiers::CONTROL) {
+        return None;
+    }
+    let Char(c) = key.code else { return None };
+    match c {
+        // 0x1e: plat reads BufferEnd; kitty users meant Ctrl-. (CodeAction).
+        '6' => Some(
+            "legacy terminal: Ctrl-. arrives as BufferEnd \u{2014} use :codeaction (or the palette) for code actions",
+        ),
+        // 0x1c: plat reads the terminal toggle; kitty users meant Ctrl-\ or Ctrl-,.
+        '4' => Some(
+            "legacy terminal: Ctrl-\\ / Ctrl-, byte toggles the terminal pane",
+        ),
+        _ => None,
+    }
+}
+
 pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Command> {
     let key = {
         let mut key = *key;
@@ -1550,6 +1640,49 @@ mod tests {
             kind: KeyEventKind::Press,
             state: crossterm::event::KeyEventState::NONE,
         }
+    }
+
+    #[test]
+    fn describe_key_names_chords() {
+        assert_eq!(describe_key(&key(KeyCode::Char('f'), KeyModifiers::CONTROL)), "Ctrl-F");
+        assert_eq!(
+            describe_key(&key(KeyCode::Char('f'), KeyModifiers::CONTROL | KeyModifiers::SHIFT)),
+            "Ctrl-Shift-F"
+        );
+        assert_eq!(describe_key(&key(KeyCode::Enter, KeyModifiers::NONE)), "Enter");
+        assert_eq!(describe_key(&key(KeyCode::Char(' '), KeyModifiers::NONE)), "Space");
+        assert_eq!(describe_key(&key(KeyCode::Char('.'), KeyModifiers::CONTROL)), "Ctrl-.");
+        assert_eq!(
+            describe_key(&key(KeyCode::Char('6'), KeyModifiers::CONTROL)),
+            "Ctrl-6 (legacy Ctrl-. / Ctrl-^ byte)"
+        );
+        assert_eq!(
+            describe_key(&key(KeyCode::Char('4'), KeyModifiers::CONTROL)),
+            "Ctrl-4 (legacy Ctrl-\\ / Ctrl-, byte)"
+        );
+    }
+
+    #[test]
+    fn legacy_alias_note_names_shadowed_fallbacks() {
+        // Legacy 0x1e arrives as Ctrl-6 and resolves to BufferEnd, shadowing
+        // kitty's Ctrl-. (CodeAction). The note must name both readings.
+        let note = legacy_alias_note(&key(KeyCode::Char('6'), KeyModifiers::CONTROL))
+            .expect("Ctrl-6 needs a note");
+        assert!(note.contains("BufferEnd") && note.contains(":codeaction"), "{note}");
+        // Legacy 0x1c arrives as Ctrl-4 and routes to the terminal toggle,
+        // shadowing kitty's Ctrl-, (BufferStart).
+        let note = legacy_alias_note(&key(KeyCode::Char('4'), KeyModifiers::CONTROL))
+            .expect("Ctrl-4 needs a note");
+        assert!(note.contains("toggle"), "{note}");
+        // Ctrl-5 (legacy Ctrl-]) keeps the user's intent: no note.
+        assert!(legacy_alias_note(&key(KeyCode::Char('5'), KeyModifiers::CONTROL)).is_none());
+        assert!(legacy_alias_note(&key(KeyCode::Char('x'), KeyModifiers::CONTROL)).is_none());
+        // kitty spellings must never trigger notes.
+        assert!(
+            legacy_alias_note(&key(KeyCode::Char('.'), KeyModifiers::CONTROL | KeyModifiers::SHIFT))
+                .is_none()
+        );
+        assert!(legacy_alias_note(&key(KeyCode::Char('\\'), KeyModifiers::CONTROL)).is_none());
     }
 
     #[test]

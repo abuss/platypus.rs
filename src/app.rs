@@ -93,6 +93,9 @@ pub struct App {
     pub reload_pending: Option<usize>,
     pub suspend_requested: bool,
     pub key_debug: bool,
+    /// Legacy control-byte alias notes already shown this session (issue #97):
+    /// each collision chord is explained once, not on every keypress.
+    shown_key_notes: std::collections::HashSet<&'static str>,
     pub show_line_numbers: bool,
     /// File sidebar (Ctrl-B tree / Ctrl-P picker); None when closed
     pub sidebar: Option<crate::sidebar::Sidebar>,
@@ -535,6 +538,7 @@ impl App {
             reload_pending: None,
             suspend_requested: false,
             key_debug,
+            shown_key_notes: std::collections::HashSet::new(),
             show_line_numbers,
             sidebar: None,
             sidebar_filter: String::new(),
@@ -4226,6 +4230,16 @@ impl App {
 
     /// Who owns a key event — determines routing priority.
     /// Order: Prompt > Palette > Completion > Terminal > Sidebar > Normal.
+    /// Show the one-time explanation for a legacy terminal control-byte
+    /// spelling (issue #97). Only called when plat itself consumes the key.
+    pub fn note_legacy_key(&mut self, key: &crossterm::event::KeyEvent) {
+        if let Some(note) = crate::keymap::legacy_alias_note(key)
+            && self.shown_key_notes.insert(note)
+        {
+            self.status = Some((note.to_string(), false));
+        }
+    }
+
     pub fn key_owner(&self, key: &crossterm::event::KeyEvent) -> KeyOwner {
         use crossterm::event::{KeyCode, KeyModifiers};
         if self.palette_menu.is_some() {
@@ -12733,6 +12747,23 @@ mod terminal_tests {
         let app = app_with_visible_terminal();
         let k = key(KeyCode::Char('4'), KeyModifiers::CONTROL);
         assert_eq!(app.key_owner(&k), KeyOwner::LegacyToggle);
+    }
+
+    #[test]
+    fn legacy_key_note_shown_once_per_session() {
+        let mut app = App::new(vec![]);
+        app.note_legacy_key(&key(KeyCode::Char('6'), KeyModifiers::CONTROL));
+        let shown = app.status.take().expect("first press must show the hint").0;
+        assert!(
+            shown.contains("BufferEnd") && shown.contains(":codeaction"),
+            "hint must name the reading and the fallback: {shown}"
+        );
+        app.note_legacy_key(&key(KeyCode::Char('6'), KeyModifiers::CONTROL));
+        assert!(app.status.is_none(), "hint must be shown only once per session");
+        // A different collision chord still gets its own note.
+        app.note_legacy_key(&key(KeyCode::Char('4'), KeyModifiers::CONTROL));
+        let shown = app.status.take().expect("Ctrl-4 note must still show").0;
+        assert!(shown.contains("toggle"), "{shown}");
     }
 
     #[test]
