@@ -450,6 +450,68 @@ pub struct LspSyncState {
     pub version: i32,
     pub last_seen_gen: u64,
     pub last_edit_seen: Option<std::time::Instant>,
+    /// Text the server currently holds (last didOpen/didChange payload) —
+    /// the baseline for incremental deltas (#79).
+    pub last_synced_text: String,
+}
+
+/// Char offset (from start of text) -> LSP (line, UTF-16 column) position.
+fn char_pos_to_line_utf16(text: &str, char_idx: usize) -> (u32, u32) {
+    let mut line = 0u32;
+    let mut line_start = 0usize;
+    for (ci, ch) in text.chars().enumerate() {
+        if ci >= char_idx {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            line_start = ci + 1;
+        }
+    }
+    let col: usize = text
+        .char_indices()
+        .skip(line_start)
+        .take(char_idx - line_start)
+        .map(|(_, ch)| ch.len_utf16())
+        .sum();
+    (line, col as u32)
+}
+
+/// Single {range,text} delta from `prev` (what the server holds) to `cur`:
+/// trim the common prefix/suffix, replace what remains (#79). The degenerate
+/// case (nothing in common) is the full-document change — same code path.
+pub fn lsp_incremental_change(prev: &str, cur: &str) -> serde_json::Value {
+    let p: Vec<char> = prev.chars().collect();
+    let c: Vec<char> = cur.chars().collect();
+    let mut pre = 0;
+    while pre < p.len() && pre < c.len() && p[pre] == c[pre] {
+        pre += 1;
+    }
+    let mut suf = 0;
+    while suf < p.len() - pre && suf < c.len() - pre && p[p.len() - 1 - suf] == c[c.len() - 1 - suf]
+    {
+        suf += 1;
+    }
+    let start = char_pos_to_line_utf16(prev, pre);
+    let end = char_pos_to_line_utf16(prev, p.len() - suf);
+    let text: String = c[pre..c.len() - suf].iter().collect();
+    serde_json::json!({
+        "range": {
+            "start": { "line": start.0, "character": start.1 },
+            "end": { "line": end.0, "character": end.1 },
+        },
+        "text": text,
+    })
+}
+
+/// didChange contentChanges per the server's declared sync kind (#79):
+/// incremental (2) sends the delta, everything else keeps full text.
+pub fn lsp_content_changes(sync: Option<u8>, prev: &str, cur: &str) -> Vec<serde_json::Value> {
+    if sync == Some(2) {
+        vec![lsp_incremental_change(prev, cur)]
+    } else {
+        vec![serde_json::json!({ "text": cur })]
+    }
 }
 
 /// Map LSP CompletionItemKind to a display letter.
@@ -850,6 +912,7 @@ impl App {
             version: 1,
             last_seen_gen: self.docs[idx].edit_gen,
             last_edit_seen: None,
+            last_synced_text: self.docs[idx].rope.to_string(),
         });
     }
 
@@ -901,18 +964,21 @@ impl App {
             let abs = path.canonicalize().unwrap_or_else(|_| path.clone());
             let uri = crate::lsp::path_to_uri(&abs);
             let text = self.docs[i].rope.to_string();
+            let sync = self.lsp.sync_kind(lang, &root);
             let state = self.lsp_sync.get_mut(&path).unwrap();
             state.version += 1;
             let version = state.version;
             state.synced_gen = current_gen;
             state.last_edit_seen = None;
+            let changes = lsp_content_changes(sync, &state.last_synced_text, &text);
+            state.last_synced_text = text;
             self.lsp.notify(
                 lang,
                 &root,
                 "textDocument/didChange",
                 serde_json::json!({
                     "textDocument": { "uri": uri, "version": version },
-                    "contentChanges": [{ "text": text }]
+                    "contentChanges": changes
                 }),
             );
         }
@@ -945,19 +1011,22 @@ impl App {
         let abs = path.canonicalize().unwrap_or_else(|_| path.clone());
         let uri = crate::lsp::path_to_uri(&abs);
         let text = self.docs[idx].rope.to_string();
+        let sync = self.lsp.sync_kind(lang, &root);
         let state = self.lsp_sync.get_mut(&path).unwrap();
         state.version += 1;
         let version = state.version;
         state.synced_gen = current_gen;
         state.last_seen_gen = current_gen;
         state.last_edit_seen = None;
+        let changes = lsp_content_changes(sync, &state.last_synced_text, &text);
+        state.last_synced_text = text;
         self.lsp.notify(
             lang,
             &root,
             "textDocument/didChange",
             serde_json::json!({
                 "textDocument": { "uri": uri, "version": version },
-                "contentChanges": [{ "text": text }]
+                "contentChanges": changes
             }),
         );
     }
@@ -13606,5 +13675,88 @@ mod update_tests {
         assert!(first && app.update_job.is_some(), "one job at a time");
         app.handle_command(crate::keymap::Command::UpdatePlat);
         assert!(app.update_job.is_some());
+    }
+}
+
+#[cfg(test)]
+mod lsp_sync_tests {
+    use super::*;
+
+    #[test]
+    fn lsp_delta_middle_insertion_names_minimal_change() {
+        let ch = lsp_incremental_change("hello", "hxllo");
+        assert_eq!(ch["text"], "x");
+        assert_eq!(ch["range"]["start"]["line"], 0);
+        assert_eq!(ch["range"]["start"]["character"], 1);
+        assert_eq!(ch["range"]["end"]["line"], 0);
+        assert_eq!(ch["range"]["end"]["character"], 2);
+    }
+
+    #[test]
+    fn lsp_delta_deletions_and_appends() {
+        // line removal: deletes "bb" plus its newline, (1,0) up to (2,0)
+        let ch = lsp_incremental_change("a\nbb\nc", "a\nc");
+        assert_eq!(ch["text"], "");
+        assert_eq!(
+            ch["range"]["start"],
+            serde_json::json!({ "line": 1, "character": 0 })
+        );
+        assert_eq!(ch["range"]["end"], serde_json::json!({ "line": 2, "character": 0 }));
+        // append at end of last line
+        let ch = lsp_incremental_change("ab\ncd", "ab\ncdx");
+        assert_eq!(ch["text"], "x");
+        assert_eq!(
+            ch["range"]["start"],
+            serde_json::json!({ "line": 1, "character": 2 })
+        );
+        assert_eq!(ch["range"]["end"], serde_json::json!({ "line": 1, "character": 2 }));
+    }
+
+    #[test]
+    fn lsp_delta_uses_utf16_columns_and_no_overlap() {
+        // emoji occupies UTF-16 columns 0..1; "x" deleted at column 2
+        let ch = lsp_incremental_change("😀x", "😀");
+        assert_eq!(ch["text"], "");
+        assert_eq!(ch["range"]["start"]["character"], 2);
+        assert_eq!(ch["range"]["end"]["character"], 3);
+        // pure insertion: prefix/suffix must not overlap
+        let ch = lsp_incremental_change("a", "aa");
+        assert_eq!(ch["text"], "a");
+        assert_eq!(
+            ch["range"]["start"],
+            serde_json::json!({ "line": 0, "character": 1 })
+        );
+        assert_eq!(
+            ch["range"]["end"],
+            serde_json::json!({ "line": 0, "character": 1 })
+        );
+    }
+
+    #[test]
+    fn content_changes_follow_the_declared_sync_kind() {
+        // undeclared or Full (1): unchanged full-text behavior
+        assert_eq!(
+            lsp_content_changes(None, "abc", "abd"),
+            vec![serde_json::json!({ "text": "abd" })]
+        );
+        assert_eq!(
+            lsp_content_changes(Some(1), "abc", "abd"),
+            vec![serde_json::json!({ "text": "abd" })]
+        );
+        // Incremental (2): minimal delta; degenerate full rewrite stays one delta
+        assert_eq!(
+            lsp_content_changes(Some(2), "abc", "abd"),
+            vec![serde_json::json!({
+                "range": { "start": { "line": 0, "character": 2 }, "end": { "line": 0, "character": 3 } },
+                "text": "d"
+            })]
+        );
+        assert_eq!(
+            lsp_content_changes(Some(2), "abc", "xyz"),
+            vec![serde_json::json!({
+                "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 3 } },
+                "text": "xyz"
+            })]
+        );
     }
 }

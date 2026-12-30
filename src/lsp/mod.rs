@@ -60,6 +60,9 @@ struct Server {
     // reader and writer thread handles
     reader_handle: Option<thread::JoinHandle<()>>,
     writer_handle: Option<thread::JoinHandle<()>>,
+    /// textDocumentSync capability as declared in the initialize result
+    /// (#79): 1 = full, 2 = incremental, None = server said nothing.
+    sync_kind: Option<u8>,
 }
 
 /// Hub owning one LSP server process per (lang, root) pair.
@@ -220,6 +223,7 @@ impl LspHub {
                 writer_tx,
                 reader_handle: Some(reader_handle),
                 writer_handle: Some(writer_handle),
+                sync_kind: None,
             },
         );
         true
@@ -294,6 +298,16 @@ impl LspHub {
             }
             ServerState::Dead => {}
         }
+    }
+
+    /// The server's declared textDocumentSync mode for (lang, root) (#79):
+    /// Some(2)=incremental, Some(1)=full, None=undeclared (plat sends full text).
+    pub fn sync_kind(&self, lang: &str, root: &Path) -> Option<u8> {
+        let key = ServerKey {
+            lang: leak_lang(lang),
+            root: root.to_path_buf(),
+        };
+        self.servers.get(&key).and_then(|s| s.sync_kind)
     }
 
     /// Drain all queued events. Processes hub-internal events (Ready transitions) before return.
@@ -383,7 +397,7 @@ impl LspHub {
     fn process_pending_events(&mut self) {
         while let Ok(ev) = self.event_rx.try_recv() {
             match &ev {
-                LspEvent::Response { id, .. } => {
+                LspEvent::Response { id, result } => {
                     // Check if this id matches any Attaching server's init_id
                     let mut matched_key: Option<ServerKey> = None;
                     for (key, srv) in self.servers.iter() {
@@ -396,6 +410,13 @@ impl LspHub {
                     }
                     if let Some(key) = matched_key {
                         let srv = self.servers.get_mut(&key).unwrap();
+                        // Remember the declared sync mode (#79): number form
+                        // (1/2) or options object ({ "change": n }).
+                        let tds = &result["capabilities"]["textDocumentSync"];
+                        srv.sync_kind = tds
+                            .as_u64()
+                            .or_else(|| tds["change"].as_u64())
+                            .map(|n| n as u8);
                         let lang = key.lang;
                         let root = key.root.clone();
                         // Transition to Ready, flush queued
@@ -758,6 +779,55 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    /// Spawn a fake server whose initialize result carries the given
+    /// capabilities fragment; wait for Ready; return (hub, root).
+    fn fake_caps_server(lang: &'static str, caps: &str) -> (LspHub, PathBuf) {
+        let root = std::env::temp_dir().join(format!("plat_caps_{}_{lang}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut hub = LspHub::default();
+        let body = format!(
+            "{{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{{\"capabilities\":{{{caps}}}}}}}"
+        );
+        let frame = format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
+        let argv = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            format!("printf '{frame}'; sleep 2"),
+        ];
+        assert!(hub.ensure(lang, &root, &argv), "spawn fake server");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2000);
+        loop {
+            if hub
+                .take_events()
+                .iter()
+                .any(|e| matches!(e, LspEvent::Ready { .. }))
+            {
+                return (hub, root);
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "fake server must produce Ready"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn sync_kind_reads_textdocumentsync_capability() {
+        // number form: 2 = incremental
+        let (mut hub, root) = fake_caps_server("synca", "\"textDocumentSync\":2");
+        assert_eq!(hub.sync_kind("synca", &root), Some(2));
+        hub.shutdown_all();
+        // options-object form: change = 1 (full)
+        let (mut hub, root) = fake_caps_server("syncb", "\"textDocumentSync\":{\"change\":1}");
+        assert_eq!(hub.sync_kind("syncb", &root), Some(1));
+        hub.shutdown_all();
+        // absent capability: treat as unknown (full-text behavior)
+        let (mut hub, root) = fake_caps_server("syncc", "\"hoverProvider\":true");
+        assert_eq!(hub.sync_kind("syncc", &root), None);
+        hub.shutdown_all();
     }
 
     #[test]
