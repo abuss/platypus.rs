@@ -94,6 +94,7 @@ Ctrl-A/Ctrl-E (line start/end). Everything else types.
 |---|---|
 | Arrows, `w`/`b` | move; word jumps |
 | `f`/`F` then char | jump to char on line |
+| `m`/`'` then char | set / jump to named mark (mark jumps undo with `g o`) |
 | `Space` | toggle char under cursor |
 | `Shift+arrows` | extend selection |
 | `x` / `X` | select line / expand to full lines |
@@ -395,6 +396,8 @@ icons = true                 # Nerd Font file-type icons (false for plain fonts)
 | `jump_char` | `f` | jump to next occurrence of a char on the line |
 | `jump_char_back` | `F` | jump to previous occurrence |
 | `object_prefix` | `Alt--` | select inside quotes/brackets (then `"` `'` `(` `[` `{`) |
+| `set_mark` | `m` | set a named mark at the cursor (then a label char) |
+| `jump_mark` | `'` | jump to a named mark (then its label; `g o` returns) |
 | `yank` | `y` / `Ctrl-C` | copy selection |
 | `paste_after` | `p` | paste after cursor |
 | `paste_before` | `P` | paste before cursor |
@@ -895,6 +898,8 @@ exactly as before.
 | Ctrl-] | Edit/Action | `textDocument/definition` (goto-def) |
 | `g d` | Action | goto-def (same as Ctrl-]) |
 | `g o` | Action | Jump back (pop from jump stack, max 50) |
+| `m` <char> | Action | Set mark <char> at the cursor (re-setting overwrites) |
+| `'` <char> | Action | Jump to mark <char> (pushes jump stack; `g o` returns) |
 | Ctrl-G `d` / Ctrl-G `o` | Edit/Action | goto-def / jump back without leaving Edit mode (a mistyped third key just cancels — but swallows that one keypress) |
 
 Jumps never change the mode: `g o` chains straight after `g d` — even when the

@@ -128,6 +128,7 @@ strings/comments.
 | `?` | show context-sensitive keybindings for the current mode/context |
 | `g` then `d` / `o` / `g` | goto definition / jump back / open the lazygit overlay |
 | `f` / `F` then a char | jump to char right / left |
+| `m` / `'` then a char | set a named mark at the cursor / jump to it (mark jumps return via `g o`) |
 | `Alt--` then a char | select inside object: `(` `)` `[` `]` `{` `}` or any repeated delimiter (`"` `'` etc.) — the innermost pair around the caret, on the current line |
 | `[` / `]` | previous / next LSP diagnostic |
 | `:` | colon-command prompt |
@@ -138,7 +139,7 @@ strings/comments.
 ### Two-step verbs
 
 `f`/`F` (jump char), `g` (goto: `d` def, `o` back, `g` lazygit), `Alt--`
-(object) wait for one more key; while waiting, the echo line lists the valid
+(object), `m` (set mark), `'` (jump mark) wait for one more key; while waiting, the echo line lists the valid
 second keys; any other key quietly cancels. `Ctrl-G`
 from any mode is the same goto prefix.
 
@@ -333,7 +334,7 @@ with the install command for built-in defaults.
   palette hints follow your remaps.
 - **Bindable names** (string → command, exactly as the palette names them
   plus these extras): `select_line expand_line begin_select_char jump_char
-  jump_char_back object_prefix yank paste_after paste_before paste
+  jump_char_back object_prefix set_mark jump_mark yank paste_after paste_before paste
   delete_selection change help find find_next find_prev save undo redo
   refresh_syntax restart_lsp lsp_status quit suspend command_palette save_as
   new_buffer close_buffer next_buffer prev_buffer open_sidebar_tree
