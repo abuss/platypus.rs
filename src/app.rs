@@ -6478,8 +6478,20 @@ impl App {
 
     fn viewport_rows(&self) -> usize {
         // single source of truth shared with draw()/apply_resize()
+        // ponytail: ignores the terminal band (pre-existing inconsistency,
+        // out of scope here)
         let h = crossterm::terminal::size().map(|(_, h)| h).unwrap_or(24);
-        crate::render::view_height(h, self.docs.len() >= 2)
+        let base = crate::render::view_height(h, self.docs.len() >= 2);
+        // split (#16): only a Vertical split costs the focused pane rows;
+        // route through the same helpers layout() uses (single source).
+        if self.panes[1].is_some() && self.split_dir == SplitDir::Vertical {
+            if let Some(at) =
+                crate::render::clamp_split_at(self.split_at, base as u16, self.split_dir)
+            {
+                return crate::render::focused_rows(base, self.split_dir, at, self.pane_focus == 1);
+            }
+        }
+        base
     }
 
     /// Jump cursor to the next (forward=true) or previous diagnostic, wrapping around.
@@ -11483,6 +11495,18 @@ mod goto_tests {
         // nudge clamps (upper clamp against screen width happens in layout, Task 2)
         app.handle_command(crate::keymap::Command::ResizeSplit(-500));
         assert_eq!(app.split_at, crate::app::SPLIT_MIN_COLS);
+    }
+
+    #[test]
+    fn viewport_rows_follows_focused_split_pane() {
+        let mut app = App::new(vec![]);
+        app.docs.push(named("b.rs", "B\n"));
+        let full = app.viewport_rows(); // unsplit-height reference
+        app.panes = [Some(0), Some(1)];
+        app.split_dir = SplitDir::Vertical;
+        app.split_at = 5;
+        app.pane_focus = 1;
+        assert_eq!(app.viewport_rows(), full - 5 - 1); // below a 5-row top pane
     }
 
     #[test]

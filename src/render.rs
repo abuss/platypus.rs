@@ -1,6 +1,6 @@
 use ratatui::Frame;
 
-use crate::app::App;
+use crate::app::{App, SplitDir};
 
 /// Keep cursor visible in a no-wrap viewport; returns new (scroll_row, scroll_col).
 /// `area` is the viewport area (rows, cols), `scroll` the current scroll.
@@ -60,42 +60,72 @@ pub struct Layout {
     pub terminal_y: u16,
     /// terminal pane height (0 when hidden or no terminal)
     pub terminal_h: u16,
+    /// Split-view geometry (#16). When `Some`, the scalar fields above
+    /// (`ed_x/ed_top/ed_w/view_rows/gutter_w/badge_w/git_w`) describe the
+    /// FOCUSED pane exactly, so all draw/cursor/popup code keeps working;
+    /// `other` carries the non-focused pane. `status_y` still marks the
+    /// true bottom row.
+    pub split: Option<SplitGeom>,
 }
 
-pub fn layout(area: ratatui::layout::Rect, app: &crate::app::App) -> Layout {
-    // a tab row costs one row only when there are at least two buffers to show
-    let tabs_on = app.docs.len() >= 2;
-    let ed_top: u16 = if tabs_on { 1 } else { 0 };
-    // lazygit overlay (issue #53) outranks everything: it covers EVERY view
-    // row and the editor area goes to zero. A shell pane underneath — visible
-    // or not — just waits for the overlay to close.
-    // Terminal pane: visible rows directly above the status bar
-    let base_view = view_height(area.height, tabs_on);
-    let (terminal_h, terminal_y) = if app.git_pane.as_ref().is_some_and(|g| g.visible) {
-        (base_view as u16, ed_top)
-    } else if let Some(term) = &app.terminal {
-        if term.visible {
-            let max_h = (area.height.saturating_sub(2)) / 2;
-            let h = term.height.min(max_h).max(1);
-            let y = area.height.saturating_sub(2 + h);
-            (h, y)
-        } else {
-            (0, 0)
-        }
-    } else {
-        (0, 0)
+/// One pane of a split: full rect plus that pane's own gutter columns —
+/// each pane shows a different doc, so each sizes its own gutter (#16).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PaneGeom {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+    pub gutter_w: u16,
+    pub badge_w: u16,
+    pub git_w: u16,
+}
+
+/// The split part of `Layout`: the NON-focused pane plus divider position.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplitGeom {
+    pub other: PaneGeom, // the NON-focused pane
+    pub divider: u16,    // divider column (H) / row (V), absolute
+    pub dir: crate::app::SplitDir,
+}
+
+/// Is a split possible in `usable` cells, and where does the divider go?
+/// `None` when two minimum panes + divider don't fit. Shared by layout()
+/// and App::viewport_rows() — single source for "can we split, where" (#16).
+pub fn clamp_split_at(at: u16, usable: u16, dir: crate::app::SplitDir) -> Option<u16> {
+    let min = match dir {
+        SplitDir::Horizontal => crate::app::SPLIT_MIN_COLS,
+        SplitDir::Vertical => crate::app::SPLIT_MIN_ROWS,
     };
-    // Editor rows: total minus status(1) + echo(1) + tab row + terminal
-    let view_rows = base_view.saturating_sub(terminal_h as usize);
-    // sidebar occupies the left edge; the editor gets what is left over
-    let ed_x = app
-        .sidebar
-        .as_ref()
-        .map(|s| s.width.min(area.width.saturating_sub(1)))
-        .unwrap_or(0);
-    let ed_w = area.width.saturating_sub(ed_x);
-    // gutter width if line numbers enabled
-    let doc = app.doc();
+    if usable < 2 * min + 1 {
+        None
+    } else {
+        Some(at.clamp(min, usable - min - 1))
+    }
+}
+
+/// Height of the focused pane when `total_view` editor rows are split
+/// (Horizontal leaves it alone; Vertical uses `at` for the top pane).
+/// Shared by layout() and App::viewport_rows() (#16).
+pub fn focused_rows(total_view: usize, dir: SplitDir, at: u16, focused_second: bool) -> usize {
+    match dir {
+        SplitDir::Horizontal => total_view,
+        SplitDir::Vertical => {
+            if focused_second {
+                total_view.saturating_sub(at as usize + 1)
+            } else {
+                at as usize
+            }
+        }
+    }
+}
+
+/// (gutter_w, badge_w, git_w) for doc `doc_idx` — the width math that used
+/// to sit inline in layout(), now reusable per split pane. Recomputed per
+/// frame per pane: cheap, no caching needed (ponytail: revisit only if
+/// profiling ever blames it).
+fn pane_cols(app: &App, doc_idx: usize) -> (u16, u16, u16) {
+    let doc = &app.docs[doc_idx];
     let gutter_w = if app.show_line_numbers {
         let max_line = doc.rope.len_lines().saturating_sub(1);
         max_line.to_string().len().max(2) as u16 + 1 // +1 for space after gutter
@@ -119,6 +149,116 @@ pub fn layout(area: ratatui::layout::Rect, app: &crate::app::App) -> Layout {
     } else {
         0
     };
+    (gutter_w, badge_w, git_w)
+}
+
+pub fn layout(area: ratatui::layout::Rect, app: &crate::app::App) -> Layout {
+    // a tab row costs one row only when there are at least two buffers to show
+    let tabs_on = app.docs.len() >= 2;
+    let ed_top_total: u16 = if tabs_on { 1 } else { 0 };
+    let mut ed_top = ed_top_total;
+    // lazygit overlay (issue #53) outranks everything: it covers EVERY view
+    // row and the editor area goes to zero. A shell pane underneath — visible
+    // or not — just waits for the overlay to close.
+    // Terminal pane: visible rows directly above the status bar
+    let base_view = view_height(area.height, tabs_on);
+    let (terminal_h, terminal_y) = if app.git_pane.as_ref().is_some_and(|g| g.visible) {
+        (base_view as u16, ed_top)
+    } else if let Some(term) = &app.terminal {
+        if term.visible {
+            let max_h = (area.height.saturating_sub(2)) / 2;
+            let h = term.height.min(max_h).max(1);
+            let y = area.height.saturating_sub(2 + h);
+            (h, y)
+        } else {
+            (0, 0)
+        }
+    } else {
+        (0, 0)
+    };
+    // Editor rows: total minus status(1) + echo(1) + tab row + terminal
+    let total_view = base_view.saturating_sub(terminal_h as usize);
+    let mut view_rows = total_view;
+    // sidebar occupies the left edge; the editor gets what is left over
+    let mut ed_x = app
+        .sidebar
+        .as_ref()
+        .map(|s| s.width.min(area.width.saturating_sub(1)))
+        .unwrap_or(0);
+    let mut ed_w = area.width.saturating_sub(ed_x);
+    // per-doc gutter columns; the unsplit editor shows the active doc
+    let (mut gutter_w, mut badge_w, mut git_w) = pane_cols(app, app.active);
+    // Split geometry (#16): when a second pane is open, the scalar fields
+    // above are overwritten with the FOCUSED pane's rect (draw/cursor/popup
+    // code stays pane-agnostic) and the other pane travels in `split`.
+    let mut split = None;
+    if let Some(i_b) = app.panes[1] {
+        let dir = app.split_dir;
+        let usable = match dir {
+            SplitDir::Horizontal => ed_w,
+            SplitDir::Vertical => total_view as u16,
+        };
+        if let Some(at) = clamp_split_at(app.split_at, usable, dir) {
+            let i_a = app.panes[0].unwrap_or(app.active);
+            let second = app.pane_focus == 1;
+            let (aw, ah, bw, bh) = match dir {
+                SplitDir::Horizontal => (at, total_view as u16, ed_w - at - 1, total_view as u16),
+                SplitDir::Vertical => (
+                    ed_w,
+                    at,
+                    ed_w,
+                    (total_view as u16).saturating_sub(at + 1),
+                ),
+            };
+            let (ag, ab, agt) = pane_cols(app, i_a);
+            let (bg, bb, bgt) = pane_cols(app, i_b);
+            let a = PaneGeom {
+                x: ed_x,
+                y: ed_top,
+                w: aw,
+                h: ah,
+                gutter_w: ag,
+                badge_w: ab,
+                git_w: agt,
+            };
+            let b = PaneGeom {
+                x: if dir == SplitDir::Horizontal {
+                    ed_x + at + 1
+                } else {
+                    ed_x
+                },
+                y: if dir == SplitDir::Vertical {
+                    ed_top + at + 1
+                } else {
+                    ed_top
+                },
+                w: bw,
+                h: bh,
+                gutter_w: bg,
+                badge_w: bb,
+                git_w: bgt,
+            };
+            let divider = if dir == SplitDir::Horizontal {
+                ed_x + at
+            } else {
+                ed_top + at
+            };
+            let focused = if second { b } else { a };
+            ed_x = focused.x;
+            ed_w = focused.w;
+            ed_top = focused.y;
+            view_rows = focused_rows(total_view, dir, at, second);
+            gutter_w = focused.gutter_w;
+            badge_w = focused.badge_w;
+            git_w = focused.git_w;
+            split = Some(SplitGeom {
+                other: if second { a } else { b },
+                divider,
+                dir,
+            });
+        }
+    }
+    // status_y never moves: computed from the UNsplit top row + row budget
     Layout {
         tabs_on,
         ed_top,
@@ -128,9 +268,10 @@ pub fn layout(area: ratatui::layout::Rect, app: &crate::app::App) -> Layout {
         gutter_w,
         git_w,
         badge_w,
-        status_y: ed_top + view_rows as u16 + terminal_h,
+        status_y: ed_top_total + total_view as u16 + terminal_h,
         terminal_y,
         terminal_h,
+        split,
     }
 }
 
@@ -2088,9 +2229,10 @@ pub fn editor_cell(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{App, Mode};
+    use crate::app::{App, Mode, SplitDir};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::backend::TestBackend;
+    use ratatui::layout::Rect;
 
     fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, mods)
@@ -4604,6 +4746,79 @@ mod tests {
             }
             Err(_) => {} // PTY unavailable — skip
         }
+    }
+
+    // ── Task 2: split geometry (#16) ─────────────────────────────────────────
+
+    fn split_app(dir: SplitDir, at: u16, focus: usize) -> App {
+        let mut app = App::new(vec![]);
+        app.docs[0] = crate::document::Document::from_str("AAAA\n");
+        app.docs.push(crate::document::Document::from_str("BBBB\n"));
+        app.show_line_numbers = true; // gutter_w = 3 for 1-line docs
+        app.panes = [Some(0), Some(1)];
+        app.split_dir = dir;
+        app.split_at = at;
+        app.pane_focus = focus;
+        app
+    }
+
+    #[test]
+    fn split_layout_horizontal() {
+        // 80 cols, no sidebar, split_at 40: pane A w=40, divider col 40, pane B w=39.
+        // 25 rows (not 24): the split needs two buffers, which turns the tab
+        // row on, so a 24-row screen nets 21 view rows, not the 22 below.
+        let app = split_app(SplitDir::Horizontal, 40, 0);
+        let lay = layout(Rect::new(0, 0, 80, 25), &app);
+        let sg = lay.split.expect("split active");
+        assert_eq!(sg.dir, SplitDir::Horizontal);
+        assert_eq!(sg.divider, 40);
+        assert_eq!(sg.other.x, 41);
+        assert_eq!(sg.other.w, 39);
+        assert_eq!(sg.other.h, 22);
+        // focused scalars describe pane A (focus 0)
+        assert_eq!((lay.ed_x, lay.ed_w, lay.view_rows), (0, 40, 22));
+        // and focus 1 swaps them
+        let lay = layout(Rect::new(0, 0, 80, 25), &split_app(SplitDir::Horizontal, 40, 1));
+        assert_eq!((lay.ed_x, lay.ed_w), (41, 39));
+        assert_eq!(lay.split.unwrap().other.x, 0);
+    }
+
+    #[test]
+    fn split_layout_min_and_none() {
+        // split_at far too small/large clamps to the mins (10 cols per side)
+        let lay = layout(Rect::new(0, 0, 80, 24), &split_app(SplitDir::Horizontal, 2, 0));
+        assert_eq!(lay.split.unwrap().divider, 10);
+        let lay = layout(Rect::new(0, 0, 80, 24), &split_app(SplitDir::Horizontal, 79, 0));
+        assert_eq!(lay.split.unwrap().divider, 80 - 10 - 1);
+        // too narrow for two 10-col panes + divider -> no split at all (Review Focus 2)
+        let lay = layout(Rect::new(0, 0, 20, 24), &split_app(SplitDir::Horizontal, 40, 0));
+        assert!(lay.split.is_none());
+        assert_eq!(lay.ed_w, 20); // full-width editor fallback
+    }
+
+    #[test]
+    fn split_layout_with_terminal_keeps_status_row() {
+        // rows are netted BEFORE splitting; status stays put (Review Focus 1).
+        // Terminal construction follows terminal_pane_shrinks_editor_area's
+        // match-on-Ok pattern; skip the test (return) when PTY is unavailable.
+        let mut app = split_app(SplitDir::Vertical, 5, 0);
+        use crate::terminal::TerminalPane;
+        match TerminalPane::new(6, 80, std::env::temp_dir()) {
+            Ok(mut pane) => {
+                pane.visible = true;
+                app.terminal = Some(pane);
+            }
+            Err(_) => return, // PTY unavailable — skip
+        }
+        let lay = layout(Rect::new(0, 0, 80, 24), &app);
+        assert_eq!(lay.status_y, 24 - 2); // same as unsplit
+        let sg = lay.split.unwrap();
+        assert_eq!(sg.divider, lay.ed_top + 5);
+        // A.h + 1 + B.h == view rows left after the terminal band:
+        // (22 - ed_top) is the tab-row-netted view budget; ed_top is 1 here
+        // because the split needs two buffers, which turns the tab row on.
+        let total = lay.view_rows + sg.other.h as usize + 1;
+        assert_eq!(total as u16, (22 - lay.ed_top) - lay.terminal_h);
     }
 }
 
