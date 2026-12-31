@@ -2725,6 +2725,9 @@ impl App {
                 self.clamp_viewport();
             }
         }
+        // the active = i above must land in the focused pane's slot now, or a
+        // split paints the jump target in both panes until the next command
+        self.sync_panes();
     }
 
     fn accept_completion(&mut self) {
@@ -2788,6 +2791,7 @@ impl App {
         }
         // menu painted relative to active doc's cursor; keep them consistent
         self.active = menu.doc_idx;
+        self.sync_panes(); // adopt into the focused pane's slot (split paint collision)
     }
 
     /// Begin a snippet tab-stop session (#77): stop ranges are relative to the
@@ -5305,6 +5309,7 @@ impl App {
                 d.search_matches.clear();
                 d.selections.clear();
                 self.active = i;
+                self.sync_panes(); // show the preview in the focused pane, not both
                 self.mode = Mode::Edit;
                 self.status = Some((format!("[preview] {}", sp.display()), false));
                 return;
@@ -5316,6 +5321,7 @@ impl App {
         d.preview_source = src_path.clone();
         self.docs.push(d);
         self.active = self.docs.len() - 1;
+        self.sync_panes(); // show the preview in the focused pane, not both
         self.mode = Mode::Edit;
         let name = src_path
             .as_ref()
@@ -11684,6 +11690,27 @@ mod goto_tests {
             .expect("'v' is the action-mode split toggle");
         app.handle_command(cmd);
         assert_eq!(app.panes[0], Some(2));
+    }
+
+    #[test]
+    fn jump_back_adopts_pane_slot_in_split() {
+        // Final review: jump_back mutates active directly; the sync_panes at the
+        // top of handle_command ran BEFORE that mutation, so without a sync at
+        // the end of the jump the focused pane keeps its stale slot while active
+        // points at the doc the other pane shows — both panes paint the same buffer.
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        app.docs.push(named("b.rs", "B\n"));
+        app.docs.push(named("c.rs", "C\n"));
+        app.panes = [Some(0), Some(1)]; // split, focus 0
+        app.pane_focus = 0;
+        app.active = 0;
+        // same seeding mechanism as the other jump_back tests
+        app.jump_stack.push_back((PathBuf::from("c.rs"), 0));
+        app.handle_command(crate::keymap::Command::JumpBack); // Alt-[
+        assert_eq!(app.panes[0], Some(2), "focused pane adopts the jump target");
+        assert_ne!(app.panes[0], app.panes[1], "panes never show one buffer twice");
+        assert_eq!(app.active, app.panes[app.pane_focus].unwrap());
     }
 
     #[test]
