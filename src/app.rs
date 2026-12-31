@@ -2688,6 +2688,9 @@ impl App {
         let d = &mut self.docs[idx];
         d.scroll_row = line.saturating_sub(view_h / 2);
         self.clamp_viewport();
+        // the pump/goto-popup/hyperlink callers never pass handle_command, so
+        // adopt the new active here or a later sync_active reverts the jump
+        self.sync_panes();
     }
 
     /// Pop from jump_stack and navigate back.
@@ -6401,6 +6404,9 @@ impl App {
         } else {
             self.reload_doc(idx);
         }
+        // the watcher calls this outside handle_command: keep the split showing
+        // the buffer the reload (or the reload prompt) is about (#16)
+        self.sync_panes();
     }
 
     pub(crate) fn reload_doc(&mut self, idx: usize) {
@@ -11678,6 +11684,39 @@ mod goto_tests {
             .expect("'v' is the action-mode split toggle");
         app.handle_command(cmd);
         assert_eq!(app.panes[0], Some(2));
+    }
+
+    #[test]
+    fn goto_to_a_third_buffer_survives_a_pane_click() {
+        // Review: a mutation surface that never routes through handle_command must
+        // adopt `active` into the slots itself, or focus_pane_at's sync_active
+        // resets it to the stale slot and the navigation is silently reverted.
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        let tall: String = (0..40).map(|i| format!("line{i}\n")).collect();
+        app.docs.push(named("b.rs", &tall));
+        app.docs.push(named("c.rs", "C\n"));
+        app.panes = [Some(0), Some(1)]; // H split at 40, focus 0
+        app.pane_focus = 0;
+        app.active = 0;
+        // the LSP-goto path (pump :2504, goto popup, hyperlink/symbol clicks)
+        app.apply_goto_location(std::path::PathBuf::from("c.rs"), 0, 0);
+        assert_eq!(app.active, 2);
+        // a Down click inside the other pane must not undo that goto
+        app.handle_mouse(
+            80,
+            24,
+            &crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+                column: 60,
+                row: 2,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            },
+        );
+        assert_eq!(app.pane_focus, 1);
+        assert_eq!(app.panes[0], Some(2), "pane 0 keeps showing the goto target");
+        app.handle_command(crate::keymap::Command::SplitFocus); // back to pane 0
+        assert_eq!(app.active, 2, "the goto is not reverted");
     }
 
     #[test]
