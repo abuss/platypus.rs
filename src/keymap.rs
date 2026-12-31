@@ -504,6 +504,8 @@ pub enum Pending {
     JumpBackward,
     Object,
     GotoPrefix,
+    MarkSet,
+    MarkJump,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -797,6 +799,12 @@ pub enum Command {
     },
     ObjectPrefix,
     SelectObject(char),
+    // marks (#14): m <label> sets, ' <label> jumps
+    MarkCapture {
+        set: bool,
+    },
+    SetMark(char),
+    JumpMark(char),
     MatchBracket,
     // selection ops (Task 7); DeleteSelection to avoid clash with Delete key
     Yank,
@@ -1028,6 +1036,8 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
                 backward: true,
             }),
             (Pending::Object, KeyCode::Char(c)) => Some(Command::SelectObject(c)),
+            (Pending::MarkSet, KeyCode::Char(c)) => Some(Command::SetMark(c)),
+            (Pending::MarkJump, KeyCode::Char(c)) => Some(Command::JumpMark(c)),
             (Pending::GotoPrefix, KeyCode::Char('d')) => Some(Command::GotoDef),
             (Pending::GotoPrefix, KeyCode::Char('o')) => Some(Command::JumpBack),
             (Pending::GotoPrefix, KeyCode::Char('g')) => Some(Command::OpenLazygit),
@@ -1240,6 +1250,8 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
             KeyCode::Char('F') if key.modifiers == KeyModifiers::SHIFT => {
                 Some(Command::JumpCharCapture { backward: true })
             }
+            KeyCode::Char('m') if plain => Some(Command::MarkCapture { set: true }),
+            KeyCode::Char('\'') if plain => Some(Command::MarkCapture { set: false }),
             KeyCode::Char('-') if key.modifiers == KeyModifiers::ALT => Some(Command::ObjectPrefix),
             // selection ops (Task 7)
             KeyCode::Char('y') if plain => Some(Command::Yank),
@@ -1437,6 +1449,8 @@ fn every_documented_name_maps_to_a_command() {
         "jump_char",
         "jump_char_back",
         "object_prefix",
+        "set_mark",
+        "jump_mark",
         "yank",
         "paste_after",
         "paste_before",
@@ -1551,6 +1565,8 @@ pub fn command_by_name(name: &str) -> Option<Command> {
         "jump_char" => Some(Command::JumpCharCapture { backward: false }),
         "jump_char_back" => Some(Command::JumpCharCapture { backward: true }),
         "object_prefix" => Some(Command::ObjectPrefix),
+        "set_mark" => Some(Command::MarkCapture { set: true }),
+        "jump_mark" => Some(Command::MarkCapture { set: false }),
         "yank" => Some(Command::Yank),
         "paste_after" => Some(Command::PasteAfter),
         "paste_before" => Some(Command::PasteBefore),
@@ -2719,6 +2735,43 @@ mod task6_tests {
                 &key(KeyCode::Char('w'), KeyModifiers::NONE)
             ),
             Some(Command::InsertChar('w'))
+        );
+    }
+
+    #[test]
+    fn mark_prefixes_capture_their_label() {
+        // m <char> sets a mark, ' <char> jumps to one; labels are any char.
+        assert_eq!(
+            lookup(Mode::Action, None, &key(KeyCode::Char('m'), KeyModifiers::NONE)),
+            Some(Command::MarkCapture { set: true })
+        );
+        assert_eq!(
+            lookup(Mode::Action, None, &key(KeyCode::Char('\''), KeyModifiers::NONE)),
+            Some(Command::MarkCapture { set: false })
+        );
+        assert_eq!(
+            lookup(
+                Mode::Action,
+                Some(Pending::MarkSet),
+                &key(KeyCode::Char('a'), KeyModifiers::NONE)
+            ),
+            Some(Command::SetMark('a'))
+        );
+        assert_eq!(
+            lookup(
+                Mode::Action,
+                Some(Pending::MarkJump),
+                &key(KeyCode::Char('Q'), KeyModifiers::SHIFT)
+            ),
+            Some(Command::JumpMark('Q'))
+        );
+        assert_eq!(
+            command_by_name("set_mark"),
+            Some(Command::MarkCapture { set: true })
+        );
+        assert_eq!(
+            command_by_name("jump_mark"),
+            Some(Command::MarkCapture { set: false })
         );
     }
 
