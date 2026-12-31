@@ -194,68 +194,75 @@ pub fn layout(area: ratatui::layout::Rect, app: &crate::app::App) -> Layout {
     let mut split = None;
     if let Some(i_b) = app.panes[1] {
         let dir = app.split_dir;
-        let usable = match dir {
-            SplitDir::Horizontal => ed_w,
-            SplitDir::Vertical => total_view as u16,
-        };
-        if let Some(at) = clamp_split_at(app.split_at, usable, dir) {
-            let i_a = app.panes[0].unwrap_or(app.active);
-            let second = app.pane_focus == 1;
-            let (aw, ah, bw, bh) = match dir {
-                SplitDir::Horizontal => (at, total_view as u16, ed_w - at - 1, total_view as u16),
-                SplitDir::Vertical => (
-                    ed_w,
-                    at,
-                    ed_w,
-                    (total_view as u16).saturating_sub(at + 1),
-                ),
+        let i_a = app.panes[0].unwrap_or(app.active);
+        // Stale-slot tolerance (#16): close_buffer never repairs pane slots
+        // (that is Task 5's job), so either slot can hold a doc index past
+        // the end of `docs`. Treat that as no split — never index it.
+        if app.docs.get(i_a).is_some() && app.docs.get(i_b).is_some() {
+            let usable = match dir {
+                SplitDir::Horizontal => ed_w,
+                SplitDir::Vertical => total_view as u16,
             };
-            let (ag, ab, agt) = pane_cols(app, i_a);
-            let (bg, bb, bgt) = pane_cols(app, i_b);
-            let a = PaneGeom {
-                x: ed_x,
-                y: ed_top,
-                w: aw,
-                h: ah,
-                gutter_w: ag,
-                badge_w: ab,
-                git_w: agt,
-            };
-            let b = PaneGeom {
-                x: if dir == SplitDir::Horizontal {
-                    ed_x + at + 1
+            if let Some(at) = clamp_split_at(app.split_at, usable, dir) {
+                let second = app.pane_focus == 1;
+                let (aw, ah, bw, bh) = match dir {
+                    SplitDir::Horizontal => {
+                        (at, total_view as u16, ed_w - at - 1, total_view as u16)
+                    }
+                    SplitDir::Vertical => (
+                        ed_w,
+                        at,
+                        ed_w,
+                        (total_view as u16).saturating_sub(at + 1),
+                    ),
+                };
+                let (ag, ab, agt) = pane_cols(app, i_a);
+                let (bg, bb, bgt) = pane_cols(app, i_b);
+                let a = PaneGeom {
+                    x: ed_x,
+                    y: ed_top,
+                    w: aw,
+                    h: ah,
+                    gutter_w: ag,
+                    badge_w: ab,
+                    git_w: agt,
+                };
+                let b = PaneGeom {
+                    x: if dir == SplitDir::Horizontal {
+                        ed_x + at + 1
+                    } else {
+                        ed_x
+                    },
+                    y: if dir == SplitDir::Vertical {
+                        ed_top + at + 1
+                    } else {
+                        ed_top
+                    },
+                    w: bw,
+                    h: bh,
+                    gutter_w: bg,
+                    badge_w: bb,
+                    git_w: bgt,
+                };
+                let divider = if dir == SplitDir::Horizontal {
+                    ed_x + at
                 } else {
-                    ed_x
-                },
-                y: if dir == SplitDir::Vertical {
-                    ed_top + at + 1
-                } else {
-                    ed_top
-                },
-                w: bw,
-                h: bh,
-                gutter_w: bg,
-                badge_w: bb,
-                git_w: bgt,
-            };
-            let divider = if dir == SplitDir::Horizontal {
-                ed_x + at
-            } else {
-                ed_top + at
-            };
-            let focused = if second { b } else { a };
-            ed_x = focused.x;
-            ed_w = focused.w;
-            ed_top = focused.y;
-            view_rows = focused_rows(total_view, dir, at, second);
-            gutter_w = focused.gutter_w;
-            badge_w = focused.badge_w;
-            git_w = focused.git_w;
-            split = Some(SplitGeom {
-                other: if second { a } else { b },
-                divider,
-                dir,
-            });
+                    ed_top + at
+                };
+                let focused = if second { b } else { a };
+                ed_x = focused.x;
+                ed_w = focused.w;
+                ed_top = focused.y;
+                view_rows = focused_rows(total_view, dir, at, second);
+                gutter_w = focused.gutter_w;
+                badge_w = focused.badge_w;
+                git_w = focused.git_w;
+                split = Some(SplitGeom {
+                    other: if second { a } else { b },
+                    divider,
+                    dir,
+                });
+            }
         }
     }
     // status_y never moves: computed from the UNsplit top row + row budget
@@ -4781,6 +4788,19 @@ mod tests {
         let lay = layout(Rect::new(0, 0, 80, 25), &split_app(SplitDir::Horizontal, 40, 1));
         assert_eq!((lay.ed_x, lay.ed_w), (41, 39));
         assert_eq!(lay.split.unwrap().other.x, 0);
+    }
+
+    #[test]
+    fn split_layout_stale_pane_slot_falls_back_unsplit() {
+        // Closing a buffer with the split open can leave a doc index past the
+        // end of `docs` in a pane slot (close_buffer does not repair slots —
+        // that is Task 5's job). Until then layout() must tolerate it: no
+        // split and full-width fallback, never an index-out-of-bounds panic.
+        let mut app = split_app(SplitDir::Horizontal, 40, 0);
+        app.panes = [Some(0), Some(4)]; // docs.len() == 2 -> slot 1 is stale
+        let lay = layout(Rect::new(0, 0, 80, 24), &app);
+        assert!(lay.split.is_none(), "stale slot must fall back to unsplit");
+        assert_eq!((lay.ed_x, lay.ed_w, lay.view_rows, lay.ed_top), (0, 80, 21, 1));
     }
 
     #[test]
