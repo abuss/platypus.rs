@@ -720,6 +720,12 @@ pub const PALETTE_ITEMS: &[PaletteItem] = &[
         default_hint: None,
     },
     PaletteItem {
+        cmd: Command::LspStatus,
+        name: "lsp_status",
+        desc: "show LSP server state + install hints per language",
+        default_hint: None,
+    },
+    PaletteItem {
         cmd: Command::Yank,
         name: "yank",
         desc: "copy selection (or line)",
@@ -819,6 +825,7 @@ pub enum Command {
     // refresh commands: palette-only by default, bindable via [keys] remaps
     RefreshSyntax,
     RestartLsp,
+    LspStatus,
     Find,
     CloseBuffer,
     NextBuffer,
@@ -1472,6 +1479,7 @@ fn every_documented_name_maps_to_a_command() {
         "jump_back",
         "refresh_syntax",
         "restart_lsp",
+        "lsp_status",
         "code_action",
         "diagnostics",
         "toggle_terminal",
@@ -1558,6 +1566,7 @@ pub fn command_by_name(name: &str) -> Option<Command> {
         "redo" => Some(Command::Redo),
         "refresh_syntax" => Some(Command::RefreshSyntax),
         "restart_lsp" => Some(Command::RestartLsp),
+        "lsp_status" => Some(Command::LspStatus),
         "quit" => Some(Command::Quit),
         "suspend" => Some(Command::Suspend),
         "command_palette" => Some(Command::CommandPalette),

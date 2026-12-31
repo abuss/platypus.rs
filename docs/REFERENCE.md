@@ -300,13 +300,16 @@ An unknown command prints `unknown command: <x>` in the echo line.
 | `prev_diagnostic` | previous LSP diagnostic | `[` (action mode) |
 | `refresh_syntax` | reparse tree-sitter for the current buffer | — |
 | `restart_lsp` | restart the LSP server for the current file's language | — |
+| `lsp_status` | show LSP server state + install hints per language | — |
 | `yank` | copy selection (or line) | `C-c` |
 | `paste` | paste at cursor | `C-v` |
 | `command_mode` | colon commands (`:q` `:w` `:wq`) | `:` |
 | `quit` | exit (prompts to save if dirty) | `C-q` |
 
 `refresh_syntax` fixes stale highlighting after bulk edits; `restart_lsp`
-is the fix when LSP looks wedged or after a `:cd`.
+is the fix when LSP looks wedged or after a `:cd`; `lsp_status` toasts one
+line per language of open buffers — running, installed, disabled, or missing
+with the install command for built-in defaults.
 
 ---
 
@@ -332,7 +335,7 @@ is the fix when LSP looks wedged or after a `:cd`.
   plus these extras): `select_line expand_line begin_select_char jump_char
   jump_char_back object_prefix yank paste_after paste_before paste
   delete_selection change help find find_next find_prev save undo redo
-  refresh_syntax restart_lsp quit suspend command_palette save_as
+  refresh_syntax restart_lsp lsp_status quit suspend command_palette save_as
   new_buffer close_buffer next_buffer prev_buffer open_sidebar_tree
   open_sidebar_picker global_search markdown_preview format_document
   recent_files code_action diagnostics resize_sidebar.grow resize_sidebar.shrink
@@ -407,8 +410,10 @@ toml = false                      # disable this language's server entirely
 ```
 
 `false`, `""`, and `[]` all mean disabled. A missing key attempts the
-built-in default; a missing binary prints one `no server for <lang>` note
-per session. `window/showMessage` text from servers surfaces as `lsp: …`.
+built-in default; a missing binary prints one note per session — for built-in
+defaults it names the install command (`no clangd for c — install: sudo apt
+install clangd`), custom commands get `no server for <lang>`. Use `lsp_status`
+to see per-language server state. `window/showMessage` text from servers surfaces as `lsp: …`.
 
 Built-in defaults: rust `rust-analyzer` · c `clangd` · toml `taplo lsp stdio`
 · markdown `marksman` · bash `bash-language-server start` · json

@@ -409,6 +409,7 @@ icons = true                 # Nerd Font file-type icons (false for plain fonts)
 | `redo` | `U` / `Ctrl-Y` | redo |
 | `refresh_syntax` | — (palette only) | reparse current buffer's tree-sitter state |
 | `restart_lsp` | — (palette only) | restart the current file's language server |
+| `lsp_status` | — (palette only) | show LSP server state and install hints per language |
 | `quit` | `Ctrl-Q` | quit (dirty → confirm) |
 | `close_buffer` | `:q` / command palette `Ctrl-T` | close buffer (dirty → confirm; last buffer → quit) |
 | `format_document` | `:format` / command palette `Ctrl-T` | format buffer via LSP (buffer-only; disk untouched) |
@@ -834,8 +835,10 @@ empty string `""` or empty array `[]` → disable (documented equivalent of
 false). Unknown keys
 accepted (e.g. `python = "pyright"`). Missing key → the built-in default is
 attempted (spawned when a matching file opens); if its binary is missing,
-one status note per language (`no server for rust`), no further attempts
-that session. Servers may also explain themselves: `window/showMessage`
+one status note per language, no further attempts that session. For built-in
+defaults the note names the binary and the exact install command
+(`no rust-analyzer for rust — install: rustup component add rust-analyzer`);
+user-configured commands get the plain `no server for rust` note. Servers may also explain themselves: `window/showMessage`
 text surfaces in the status bar as `lsp: …` (e.g. rust-analyzer's
 "Failed to discover workspace" advice when a lone file has no project).
 
@@ -990,11 +993,13 @@ The `help` command opens a compact context-sensitive keybinding popup; `?` opens
 Type to filter by subsequence match (e.g. `save` narrows to Save / Save As). `↑`/`↓` select;
 `Enter` runs the highlighted command through the normal command path; `Esc` closes.
 
-Two refresh commands have no default key (reach them via the palette, or bind one yourself):
+Three LSP/syntax commands have no default key (reach them via the palette, or bind one yourself):
 `refresh_syntax` drops and reparses the current buffer's tree-sitter state (fixes stale
 highlighting after a bulk edit); `restart_lsp` kills the language server for the current
 file's language and re-attaches every open buffer of it (fresh `didOpen`, cleared crash/
-spawn gates, current cwd as root — the fix when LSP looks wedged or after a `:cd`).
+spawn gates, current cwd as root — the fix when LSP looks wedged or after a `:cd`);
+`lsp_status` shows one toast per language of open buffers — server running, installed
+but not attached, disabled, or missing with its install command.
 Bind them with e.g. `"\\" = "restart_lsp"` in `[keys]`.
 
 Key hints reflect your `[keys]` remaps — if you rebind `save` to `C-m`, the palette shows `C-m`.

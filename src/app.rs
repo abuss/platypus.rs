@@ -514,6 +514,24 @@ pub fn lsp_content_changes(sync: Option<u8>, prev: &str, cur: &str) -> Vec<serde
     }
 }
 
+/// Spawn-failure status note (#80): built-in default servers get the exact
+/// install command; a user-configured command keeps the plain note because we
+/// cannot know where their custom binary came from.
+fn missing_server_note(lang: &str, configured: bool, argv: &[String]) -> String {
+    match (!configured, crate::lsp::install_hint(lang)) {
+        (true, Some(hint)) => format!("no {} for {lang} — install: {hint}", argv[0]),
+        _ => format!("no server for {lang}"),
+    }
+}
+
+/// :lsp-status missing-server toast (#80), same hint rule as the note.
+fn missing_server_toast(lang: &str, configured: bool, argv: &[String]) -> String {
+    match (!configured, crate::lsp::install_hint(lang)) {
+        (true, Some(hint)) => format!("{lang}: {} missing — install: {hint}", argv[0]),
+        _ => format!("{lang}: {} missing", argv[0]),
+    }
+}
+
 /// Map LSP CompletionItemKind to a display letter.
 fn comp_kind_letter(kind: u64) -> char {
     match kind {
@@ -879,7 +897,8 @@ impl App {
         let root = crate::lsp::project_root(&path);
         if !self.lsp.ensure(lang, &root, &argv) {
             self.lsp_spawn_failed.insert(lang.to_string());
-            self.status = Some((format!("no server for {lang}"), true));
+            let configured = self.config.lsp.contains_key(lang);
+            self.status = Some((missing_server_note(lang, configured, &argv), true));
             return;
         }
 
@@ -3927,6 +3946,38 @@ impl App {
                         self.lsp_attach(i);
                     }
                     self.status = Some((format!("restarted {lang} language server"), false));
+                }
+            }
+            LspStatus => {
+                // #80: one toast per language across open docs.
+                // ponytail: toast stack caps at 3; >3 langs means the oldest
+                // scrolls off — fine for a status glance, palette re-run re-shows.
+                let langs: Vec<(&'static str, std::path::PathBuf)> = self
+                    .docs
+                    .iter()
+                    .filter_map(|d| {
+                        let p = d.path.as_ref()?;
+                        Some((crate::syntax::language_for(Some(p))?, p.clone()))
+                    })
+                    .collect();
+                let mut seen: Vec<&'static str> = Vec::new();
+                for (lang, path) in langs {
+                    if seen.contains(&lang) {
+                        continue;
+                    }
+                    seen.push(lang);
+                    let Some(argv) = crate::lsp::command_for(&self.config, lang) else {
+                        self.toast(format!("{lang}: server disabled"));
+                        continue;
+                    };
+                    if !crate::lsp::binary_on_path(&argv[0]) {
+                        let configured = self.config.lsp.contains_key(lang);
+                        self.toast(missing_server_toast(lang, configured, &argv));
+                    } else if self.lsp.has_live_server(lang, &crate::lsp::project_root(&path)) {
+                        self.toast(format!("{lang}: {} running", argv[0]));
+                    } else {
+                        self.toast(format!("{lang}: {} installed", argv[0]));
+                    }
                 }
             }
             Find => {
@@ -9973,6 +10024,78 @@ mod tests {
             app.status.clone().map(|s| s.0).unwrap_or_default(),
             "no server for rust"
         );
+    }
+
+    #[test]
+    fn missing_default_server_note_carries_install_hint() {
+        // Built-in default command → note names the binary and the install hint;
+        // a user-configured command keeps the plain note (we can't know its source).
+        let n = missing_server_note("rust", false, &["rust-analyzer".to_string()]);
+        assert!(n.contains("rust-analyzer"), "{n}");
+        assert!(n.contains("install: rustup component add rust-analyzer"), "{n}");
+        assert_eq!(
+            missing_server_note("rust", true, &["my-ra".to_string()]),
+            "no server for rust"
+        );
+        // language without a default server: plain note even if unconfigured
+        assert_eq!(
+            missing_server_note("koka", false, &["koka-ls".to_string()]),
+            "no server for koka"
+        );
+    }
+
+    #[test]
+    fn lsp_status_toasts_disabled_missing_and_live() {
+        // deterministic config: python disabled, rust custom-missing (no hint),
+        // c live (spawns but never answers initialize).
+        use crate::config::{Config, LspServerCfg};
+        static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "plat-lspstatus-{:?}-{n}",
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.py"), "x = 1\n").unwrap();
+        std::fs::write(dir.join("x.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(dir.join("y.c"), "int main() { return 0; }\n").unwrap();
+        let mut cfg = Config::defaults();
+        cfg.lsp.insert("python".into(), LspServerCfg { command: None });
+        cfg.lsp.insert(
+            "rust".into(),
+            LspServerCfg {
+                command: Some(vec!["/nonexistent/plat-lsp-fake".into()]),
+            },
+        );
+        cfg.lsp.insert(
+            "c".into(),
+            LspServerCfg {
+                command: Some(vec!["sh".into(), "-c".into(), "sleep 5".into()]),
+            },
+        );
+        let mut app = App::new_with_config(
+            vec![dir.join("a.py"), dir.join("x.rs"), dir.join("y.c")],
+            cfg,
+        );
+        app.lsp_attach(2); // c: live server (Attaching counts)
+        app.handle_command(Command::LspStatus);
+        let toasts: Vec<String> = app.toasts.iter().map(|t| t.text.clone()).collect();
+        assert!(
+            toasts.iter().any(|t| t == "python: server disabled"),
+            "{toasts:?}"
+        );
+        assert!(
+            toasts
+                .iter()
+                .any(|t| t.starts_with("rust:") && t.contains("missing") && !t.contains("install:")),
+            "custom-missing must not claim an install hint: {toasts:?}"
+        );
+        assert!(
+            toasts.iter().any(|t| t.starts_with("c:") && t.contains("running")),
+            "{toasts:?}"
+        );
+        app.lsp.shutdown_all();
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
