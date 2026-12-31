@@ -3826,6 +3826,44 @@ impl App {
                     d.cursor = target;
                 }
             }
+            MarkCapture { set } => {
+                self.pending = Some(if set {
+                    crate::keymap::Pending::MarkSet
+                } else {
+                    crate::keymap::Pending::MarkJump
+                });
+            }
+            SetMark(ch) => {
+                self.pending = None; // consume the m-prefix capture
+                let d = self.doc_mut();
+                let at = d.cursor.min(d.rope.len_chars());
+                match d.marks.iter_mut().find(|(l, _)| *l == ch) {
+                    Some(slot) => slot.1 = at,
+                    None => d.marks.push((ch, at)),
+                }
+            }
+            JumpMark(ch) => {
+                self.pending = None; // consume the '-prefix capture
+                let Some((_, at)) = self.doc().marks.iter().find(|(l, _)| *l == ch).copied() else {
+                    self.status = Some((format!("mark {ch} unset"), false));
+                    return;
+                };
+                if let Some(p) = self.doc().path.clone() {
+                    // nav push, same 50-cap pattern as the goto paths (#14:
+                    // mark jumps become jump_back-able)
+                    if self.jump_stack.len() >= 50 {
+                        self.jump_stack.pop_front();
+                    }
+                    let cur = self.doc().cursor;
+                    self.jump_stack.push_back((p, cur));
+                }
+                let view_h = self.viewport_rows().max(1);
+                let d = self.doc_mut();
+                d.cursor = at.min(d.rope.len_chars());
+                let line = d.rope.char_to_line(d.cursor);
+                d.scroll_row = line.saturating_sub(view_h / 2);
+                self.clamp_viewport();
+            }
             MatchBracket => {
                 let d = self.doc_mut();
                 if let Some((_, target)) = crate::document::matching_bracket_pair(&d.rope, d.cursor)
@@ -4280,6 +4318,9 @@ impl App {
                 "jump: next key is the target char"
             }
             crate::keymap::Pending::Object => "object: next key is a bracket or quote, e.g. ( [ {",
+            crate::keymap::Pending::MarkSet | crate::keymap::Pending::MarkJump => {
+                "mark: next key is the label, e.g. a"
+            }
         })
     }
 
@@ -11250,6 +11291,46 @@ mod goto_tests {
         let status = app.status.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
         assert!(status.contains("buffer closed"), "status: {status:?}");
         let _ = path;
+    }
+
+    #[test]
+    fn marks_set_and_jump_round_trip_with_back() {
+        let (mut app, _path) = make_app_with_file("marks.rs", "fn main() { let x = 1; }\n");
+        app.docs[0].cursor = 5;
+        app.handle_command(crate::keymap::Command::SetMark('a'));
+        assert_eq!(app.docs[0].marks, vec![('a', 5)]);
+        app.docs[0].cursor = 0;
+        app.handle_command(crate::keymap::Command::JumpMark('a'));
+        assert_eq!(app.docs[0].cursor, 5, "jump returns to the mark");
+        app.jump_back();
+        assert_eq!(app.docs[0].cursor, 0, "jump_back undoes the mark jump");
+        // re-setting a label overwrites it, one slot per label
+        app.docs[0].cursor = 12;
+        app.handle_command(crate::keymap::Command::SetMark('a'));
+        assert_eq!(app.docs[0].marks, vec![('a', 12)]);
+        app.handle_command(crate::keymap::Command::JumpMark('a'));
+        assert_eq!(app.docs[0].cursor, 12);
+    }
+
+    #[test]
+    fn jump_to_unset_mark_notes_and_keeps_cursor() {
+        let (mut app, _) = make_app_with_file("unset.rs", "abc\n");
+        app.docs[0].cursor = 2;
+        app.handle_command(crate::keymap::Command::JumpMark('z'));
+        assert_eq!(app.docs[0].cursor, 2);
+        let status = app.status.as_ref().map(|(s, _)| s.clone()).unwrap_or_default();
+        assert!(status.contains("mark z"), "status: {status}");
+        assert!(app.jump_stack.is_empty(), "unset mark must not push nav");
+    }
+
+    #[test]
+    fn mark_jump_clamps_when_mark_is_out_of_range() {
+        // undo/redo can leave a mark past the shrunken end (documented limitation);
+        // the jump must clamp, never panic.
+        let (mut app, _) = make_app_with_file("clamp.rs", "abc\n");
+        app.docs[0].marks.push(('x', 999));
+        app.handle_command(crate::keymap::Command::JumpMark('x'));
+        assert_eq!(app.docs[0].cursor, 4);
     }
 
     #[test]
