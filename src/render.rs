@@ -400,6 +400,196 @@ fn line_chars(doc: &crate::document::Document, line_idx: usize) -> Vec<char> {
         .collect()
 }
 
+/// Paint one editor pane: base colors, gutter columns, text, syntax spans
+/// and selection for doc `doc_idx` inside `g` (#16). This is exactly what
+/// draw() used to do inline for the single editor, parameterized purely by
+/// the pane's geometry so both halves of a split get the same treatment.
+/// `focused` picks the caret story: the focused pane owns the hardware
+/// cursor, so an unfocused pane dims its caret cell and drops the
+/// cursor-line gutter emphasis instead.
+fn paint_pane(
+    buf: &mut ratatui::buffer::Buffer,
+    app: &App,
+    g: PaneGeom,
+    doc_idx: usize,
+    focused: bool,
+) {
+    let doc = match app.docs.get(doc_idx) {
+        Some(d) => d,
+        None => return, // stale pane slot: nothing to paint
+    };
+    let gutters = g.gutter_w + g.badge_w + g.git_w;
+    let avail = (g.w as usize).saturating_sub(gutters as usize);
+    let cur_row = doc.rope.char_to_line(doc.cursor.min(doc.rope.len_chars()));
+
+    // base fg/bg for the whole pane area (gutter incl., cells past EOL);
+    // everything below patches on top. Style::default() in dark = no-op.
+    buf.set_style(
+        ratatui::layout::Rect {
+            x: g.x,
+            y: g.y,
+            width: g.w,
+            height: g.h,
+        },
+        app.palette.default,
+    );
+
+    for row in 0..g.h as usize {
+        let y = row as u16 + g.y; // content rows start below the tab row when shown
+        let line_idx = doc.scroll_row + row;
+        if line_idx >= doc.rope.len_lines() {
+            break;
+        }
+
+        // draw line number in gutter
+        if g.gutter_w > 0 {
+            let lineno_str = (line_idx + 1).to_string();
+            for (i, ch) in lineno_str.chars().enumerate() {
+                let cell = &mut buf[(g.x + g.badge_w + g.git_w + i as u16, y)];
+                cell.set_char(ch);
+                cell.set_style(app.palette.line_no);
+                if focused && line_idx == cur_row {
+                    cell.set_style(app.palette.current_line_no);
+                }
+            }
+        }
+
+        // draw badge (severity char + space) for worst diagnostic on this line
+        if g.badge_w > 0 {
+            if let Some(worst) = doc
+                .lsp_diags
+                .iter()
+                .filter(|d| d.line == line_idx)
+                .min_by_key(|d| d.severity)
+            {
+                let (ch, style) = match worst.severity {
+                    1 => ('E', app.palette.diag_error),
+                    2 => ('W', app.palette.diag_warn),
+                    3 => ('I', app.palette.diag_info),
+                    _ => ('H', app.palette.diag_hint),
+                };
+                buf[(g.x, y)].set_char(ch).set_style(style);
+                buf[(g.x + 1, y)].set_char(' ');
+            }
+        }
+
+        // git gutter mark (#13): colored bar left of the line number.
+        // Deleted boundary marks at EOF land on a row past the doc and stay
+        // invisible — the row simply does not exist.
+        if g.git_w > 0 {
+            if let Some(m) = doc.git_marks.iter().find(|m| m.line0 == line_idx) {
+                let color = match m.kind {
+                    crate::git::MarkKind::Added => ratatui::style::Color::Green,
+                    crate::git::MarkKind::Modified => ratatui::style::Color::Yellow,
+                    crate::git::MarkKind::Deleted => ratatui::style::Color::Red,
+                };
+                buf[(g.x + g.badge_w, y)]
+                    .set_char('▍')
+                    .set_style(ratatui::style::Style::default().fg(color));
+            }
+        }
+
+        let line = doc.rope.line(line_idx);
+        // Tabs are EXPANDED into cells here, never passed through: a raw '\t'
+        // flushes as a real TAB, the terminal jumps to the next 8-col stop
+        // while the app counted one cell, and every later diff frame paints
+        // at wrong columns — the "text overlap/scramble" on tab-indented Go
+        // (2026-11-05). Spans/selection/caret/find map through the same
+        // per-line table so their colors and positions follow the text.
+        let vis: Vec<char> = line.chars().take_while(|c| *c != '\n').collect();
+        let dmap = display_map(&vis);
+        let s = dcol(&dmap, doc.scroll_col.min(vis.len()));
+        {
+            let mut d0 = 0u32; // display column of the current char's first cell
+            for &ch in &vis {
+                let cells = if ch == '\t' { 8 - (d0 % 8) } else { 1 };
+                for k in 0..cells {
+                    let d = (d0 + k) as usize;
+                    if d >= s && (d - s) < avail {
+                        buf[(g.x + (d - s) as u16 + gutters, y)].set_char(if ch == '\t' {
+                            ' '
+                        } else {
+                            ch
+                        });
+                    }
+                }
+                d0 += cells;
+            }
+        }
+
+        // paint syntax frame spans for this line
+        if let Some(syntax) = &doc.syntax {
+            paint_line_spans(buf, g.x, gutters, y, s, avail, &dmap, line_idx, syntax.spans());
+        }
+        // preview buffers carry glow's colors as captured style ranges; once
+        // the buffer is edited the coords no longer match the render, so drop
+        // them (they come back on the next :preview re-render)
+        if !doc.dirty {
+            paint_line_spans(
+                buf,
+                g.x,
+                gutters,
+                y,
+                s,
+                avail,
+                &dmap,
+                line_idx,
+                &doc.preview_styles,
+            );
+        }
+    }
+
+    // selection: blue background over the visible part of the range
+    if let Some((sel_start, sel_end)) = doc.selection() {
+        for row in 0..g.h as usize {
+            let y = row as u16 + g.y;
+            let line_idx = doc.scroll_row + row;
+            if line_idx >= doc.rope.len_lines() {
+                break;
+            }
+            let line_start = doc.rope.line_to_char(line_idx);
+            let line_end = if line_idx + 1 < doc.rope.len_lines() {
+                doc.rope.line_to_char(line_idx + 1)
+            } else {
+                doc.rope.len_chars()
+            };
+            let from = sel_start.max(line_start);
+            let to = sel_end.min(line_end);
+            let vis = line_chars(doc, line_idx);
+            let dmap = display_map(&vis);
+            let s = dcol(&dmap, doc.scroll_col.min(vis.len()));
+            for off in from..to {
+                let d = dcol(&dmap, off - line_start);
+                if d >= s && (d - s) < avail {
+                    buf[(g.x + ((d - s) as u16) + gutters, y)].set_style(app.palette.selection);
+                }
+            }
+        }
+    }
+
+    // Inactive pane: no hardware cursor, so mark its caret cell with DIM.
+    if !focused
+        && cur_row >= doc.scroll_row
+        && cur_row < doc.scroll_row + g.h as usize
+        && avail > 0
+    {
+        let line_start = doc.rope.line_to_char(cur_row);
+        let vis = line_chars(doc, cur_row);
+        let dmap = display_map(&vis);
+        let s = dcol(&dmap, doc.scroll_col.min(vis.len()));
+        let d = dcol(&dmap, (doc.cursor - line_start).min(vis.len()));
+        if d >= s && (d - s) < avail {
+            buf[(
+                g.x + (d - s) as u16 + gutters,
+                g.y + (cur_row - doc.scroll_row) as u16,
+            )]
+                .set_style(
+                    ratatui::style::Style::default().add_modifier(ratatui::style::Modifier::DIM),
+                );
+        }
+    }
+}
+
 /// Command-palette popup geometry — shared by render_palette and the click
 /// hit-testing (#11) so a click always lands on what was painted.
 pub(crate) struct PopGeom {
@@ -978,159 +1168,38 @@ pub fn draw(f: &mut Frame, app: &App) {
         );
     }
 
-    // base fg/bg for the whole editor content area (gutter incl., cells past
-    // EOL); everything below patches on top. Style::default() in dark = no-op.
-    buf.set_style(
-        ratatui::layout::Rect {
+    // One paint pass per pane (#16): the focused pane first — it keeps the
+    // hardware cursor and the cursor-line gutter emphasis — then, when a
+    // split is open, the other pane with its own rect and gutter widths.
+    paint_pane(
+        buf,
+        app,
+        PaneGeom {
             x: ed_x,
             y: ed_top,
-            width: ed_w,
-            height: view_rows as u16,
+            w: ed_w,
+            h: view_rows as u16,
+            gutter_w,
+            badge_w,
+            git_w,
         },
-        app.palette.default,
+        app.active,
+        true,
     );
-
-    for row in 0..view_rows {
-        let y = row as u16 + ed_top; // content rows start below the tab row when shown
-        let line_idx = doc.scroll_row + row;
-        if line_idx >= doc.rope.len_lines() {
-            break;
-        }
-
-        // draw line number in gutter
-        if gutter_w > 0 {
-            let lineno_str = (line_idx + 1).to_string();
-            for (i, ch) in lineno_str.chars().enumerate() {
-                let cell = &mut buf[(ed_x + badge_w + git_w + i as u16, y)];
-                cell.set_char(ch);
-                cell.set_style(app.palette.line_no);
-                if line_idx == cur_row {
-                    cell.set_style(app.palette.current_line_no);
+    if let Some(sg) = lay.split {
+        let other = app.panes[1 - app.pane_focus].unwrap_or(app.active);
+        paint_pane(buf, app, sg.other, other, false);
+        // divider line, in the plain style the palette popup border uses
+        let style = ratatui::style::Style::default();
+        match sg.dir {
+            SplitDir::Horizontal => {
+                for y in sg.other.y..sg.other.y + sg.other.h {
+                    buf[(sg.divider, y)].set_char('│').set_style(style);
                 }
             }
-        }
-
-        // draw badge (severity char + space) for worst diagnostic on this line
-        if badge_w > 0 {
-            if let Some(worst) = doc
-                .lsp_diags
-                .iter()
-                .filter(|d| d.line == line_idx)
-                .min_by_key(|d| d.severity)
-            {
-                let (ch, style) = match worst.severity {
-                    1 => ('E', app.palette.diag_error),
-                    2 => ('W', app.palette.diag_warn),
-                    3 => ('I', app.palette.diag_info),
-                    _ => ('H', app.palette.diag_hint),
-                };
-                buf[(ed_x, y)].set_char(ch).set_style(style);
-                buf[(ed_x + 1, y)].set_char(' ');
-            }
-        }
-
-        // git gutter mark (#13): colored bar left of the line number.
-        // Deleted boundary marks at EOF land on a row past the doc and stay
-        // invisible — the row simply does not exist.
-        if git_w > 0 {
-            if let Some(m) = doc.git_marks.iter().find(|m| m.line0 == line_idx) {
-                let color = match m.kind {
-                    crate::git::MarkKind::Added => ratatui::style::Color::Green,
-                    crate::git::MarkKind::Modified => ratatui::style::Color::Yellow,
-                    crate::git::MarkKind::Deleted => ratatui::style::Color::Red,
-                };
-                buf[(ed_x + badge_w, y)]
-                    .set_char('▍')
-                    .set_style(ratatui::style::Style::default().fg(color));
-            }
-        }
-
-        let line = doc.rope.line(line_idx);
-        // Tabs are EXPANDED into cells here, never passed through: a raw '\t'
-        // flushes as a real TAB, the terminal jumps to the next 8-col stop
-        // while the app counted one cell, and every later diff frame paints
-        // at wrong columns — the "text overlap/scramble" on tab-indented Go
-        // (2026-11-05). Spans/selection/caret/find map through the same
-        // per-line table so their colors and positions follow the text.
-        let vis: Vec<char> = line.chars().take_while(|c| *c != '\n').collect();
-        let dmap = display_map(&vis);
-        let avail = (ed_w as usize).saturating_sub(total_gutter_w as usize);
-        let s = dcol(&dmap, doc.scroll_col.min(vis.len()));
-        {
-            let mut d0 = 0u32; // display column of the current char's first cell
-            for &ch in &vis {
-                let cells = if ch == '\t' { 8 - (d0 % 8) } else { 1 };
-                for k in 0..cells {
-                    let d = (d0 + k) as usize;
-                    if d >= s && (d - s) < avail {
-                        buf[(ed_x + (d - s) as u16 + total_gutter_w, y)].set_char(if ch == '\t' {
-                            ' '
-                        } else {
-                            ch
-                        });
-                    }
-                }
-                d0 += cells;
-            }
-        }
-
-        // paint syntax frame spans for this line
-        if let Some(syntax) = &doc.syntax {
-            paint_line_spans(
-                buf,
-                ed_x,
-                total_gutter_w,
-                y,
-                s,
-                avail,
-                &dmap,
-                line_idx,
-                syntax.spans(),
-            );
-        }
-        // preview buffers carry glow's colors as captured style ranges; once
-        // the buffer is edited the coords no longer match the render, so drop
-        // them (they come back on the next :preview re-render)
-        if !doc.dirty {
-            paint_line_spans(
-                buf,
-                ed_x,
-                total_gutter_w,
-                y,
-                s,
-                avail,
-                &dmap,
-                line_idx,
-                &doc.preview_styles,
-            );
-        }
-    }
-
-    // selection: blue background over the visible part of the range
-    if let Some((sel_start, sel_end)) = doc.selection() {
-        for row in 0..view_rows {
-            let y = row as u16 + ed_top;
-            let line_idx = doc.scroll_row + row;
-            if line_idx >= doc.rope.len_lines() {
-                break;
-            }
-            let line_start = doc.rope.line_to_char(line_idx);
-            let line_end = if line_idx + 1 < doc.rope.len_lines() {
-                doc.rope.line_to_char(line_idx + 1)
-            } else {
-                doc.rope.len_chars()
-            };
-            let from = sel_start.max(line_start);
-            let to = sel_end.min(line_end);
-            let vis = line_chars(&doc, line_idx);
-            let dmap = display_map(&vis);
-            let s = dcol(&dmap, doc.scroll_col.min(vis.len()));
-            let avail = (ed_w as usize).saturating_sub(total_gutter_w as usize);
-            for off in from..to {
-                let d = dcol(&dmap, off - line_start);
-                if d >= s && (d - s) < avail {
-                    buf[(ed_x + ((d - s) as u16) + total_gutter_w, y)]
-                        .set_style(app.palette.selection);
+            SplitDir::Vertical => {
+                for x in sg.other.x..sg.other.x + sg.other.w {
+                    buf[(x, sg.divider)].set_char('─').set_style(style);
                 }
             }
         }
@@ -4839,6 +4908,49 @@ mod tests {
         // because the split needs two buffers, which turns the tab row on.
         let total = lay.view_rows + sg.other.h as usize + 1;
         assert_eq!(total as u16, (22 - lay.ed_top) - lay.terminal_h);
+    }
+
+    // ── Task 3: painting both panes (#16) ───────────────────────────────────
+
+    #[test]
+    fn split_paints_both_buffers_side_by_side() {
+        // doc 0 "AAAA" left, doc 1 "BBBB" right; H split at 20 in 80x24.
+        // Two buffers turn the tab row on, so editor row 0 paints at y=1,
+        // the divider column is x=20 and the right pane starts at x=21.
+        let mut app = split_app(SplitDir::Horizontal, 20, 0);
+        app.show_line_numbers = false; // keep content flush with each pane's x
+        let b = buffer_of(&app, 80, 24);
+        assert_eq!(&row_string(&b, 1, 4), "AAAA"); // focused pane content at x=0
+        assert_eq!(b[(20, 1)].symbol(), "│"); // divider column
+        assert_eq!(b[(21, 1)].symbol(), "B"); // other pane's doc
+        // and each pane keeps its own width: pane A's cells up to the divider
+        // stay blank, never bleed through the divider
+        assert_eq!(b[(19, 1)].symbol(), " ");
+    }
+
+    #[test]
+    fn split_paints_stacked_and_dims_other_caret() {
+        // V split at 5: pane A rows 1..5, divider row 6, pane B from row 7.
+        let mut app = split_app(SplitDir::Vertical, 5, 0);
+        app.show_line_numbers = false;
+        app.docs[1].cursor = 1; // caret on doc 1's first line, col 1
+        let b = buffer_of(&app, 80, 24);
+        assert_eq!(b[(0, 6)].symbol(), "─");
+        assert_eq!(b[(0, 7)].symbol(), "B");
+        // the non-focused pane's caret cell carries DIM instead of a hardware cursor
+        assert!(
+            b[(1, 7)].style().add_modifier.contains(ratatui::style::Modifier::DIM),
+            "inactive caret must be dimmed, got {:?}",
+            b[(1, 7)].style()
+        );
+        // focused pane's caret cell stays undimmed
+        assert!(
+            !b[(0, 1)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::DIM),
+            "focused caret must not be dimmed"
+        );
     }
 }
 
