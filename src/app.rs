@@ -3163,6 +3163,18 @@ impl App {
                 ),
                 row("g d/o/g", "goto def/back/lazygit", None, None),
                 row(
+                    "v",
+                    "split view: open/close second pane",
+                    Some(crate::keymap::Command::SplitToggle),
+                    Some("v"),
+                ),
+                row(
+                    "Alt-w/Alt-v",
+                    "split: focus other pane / flip layout",
+                    None,
+                    None,
+                ),
+                row(
                     ":  ?",
                     "command / help",
                     Some(crate::keymap::Command::CommandPrefix),
@@ -7105,6 +7117,8 @@ mod tests {
             "/ n/N",
             "%",
             "g d/o/g",
+            "v",
+            "Alt-w/Alt-v",
             ":  ?",
         ] {
             assert!(

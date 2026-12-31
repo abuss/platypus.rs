@@ -638,6 +638,27 @@ sidebar / palette. `[ui] mouse = false` hands the mouse back to the terminal.
 With a split open (`v`), press-drag the `│`/`─` divider to resize the panes,
 and a click or wheel inside the other pane focuses it.
 
+### Split views (`v` · palette `split_toggle`)
+
+`v` splits the editor area into two panes showing **different** buffers
+(requires two open buffers; with one the echo line says
+`split needs 2 buffers`). The second pane opens side-by-side; `Alt-V`
+flips it to stacked, `Alt-W` swaps keyboard focus, and `v` again — or
+palette `split_close` — closes the split. Drag the `│`/`─` divider to
+resize panes; a click or wheel over the **unfocused** pane focuses it
+before acting, and clicking a buffer's tab focuses the pane showing it.
+
+The panes never show the same buffer twice: `Alt-H` / `Alt-L` cycle only
+the focused pane's buffer and skip the other pane's, and closing a pane's
+buffer refills that pane from the buffers not on display — collapsing the
+split once fewer than two distinct buffers remain.
+
+Current limits: at most two panes; editing, the hardware cursor,
+find/bracket-match highlights, and the completion/hover/rename popups all
+apply to the **focused** pane only (the other pane renders read-only with a
+dimmed caret); split direction and pane widths are not persisted across
+sessions.
+
 ### Lazygit overlay (`Ctrl-G g` · `:git` · palette `lazygit`)
 
 A full-screen overlay running **lazygit** (needs it on PATH) over the
