@@ -764,6 +764,30 @@ pub const PALETTE_ITEMS: &[PaletteItem] = &[
         default_hint: Some("%"),
     },
     PaletteItem {
+        cmd: Command::SplitToggle,
+        name: "split_toggle",
+        desc: "split the view / close the split",
+        default_hint: Some("v"),
+    },
+    PaletteItem {
+        cmd: Command::SplitFocus,
+        name: "split_focus",
+        desc: "focus the other split pane",
+        default_hint: Some("A-w"),
+    },
+    PaletteItem {
+        cmd: Command::SplitRotate,
+        name: "split_rotate",
+        desc: "flip split direction (side-by-side / stacked)",
+        default_hint: Some("A-v"),
+    },
+    PaletteItem {
+        cmd: Command::SplitClose,
+        name: "split_close",
+        desc: "close the split",
+        default_hint: None,
+    },
+    PaletteItem {
         cmd: Command::Help,
         name: "help",
         desc: "show context-sensitive keybindings",
@@ -805,6 +829,12 @@ pub enum Command {
     },
     SetMark(char),
     JumpMark(char),
+    // split views (#16)
+    SplitToggle,
+    SplitFocus,
+    SplitRotate,
+    SplitClose,
+    ResizeSplit(i16),
     MatchBracket,
     // selection ops (Task 7); DeleteSelection to avoid clash with Delete key
     Yank,
@@ -1194,6 +1224,8 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
             KeyCode::Char('h') => return Some(Command::PrevBuffer),
             KeyCode::Char('l') => return Some(Command::NextBuffer),
             KeyCode::Char(']') => return Some(Command::NextBuffer),
+            KeyCode::Char('w') => return Some(Command::SplitFocus),
+            KeyCode::Char('v') => return Some(Command::SplitRotate),
             // Alt-F global search (#15): arrives ESC-f on legacy terminals and
             // CSI-u+f on kitty-protocol ones — both decode to Char('f')+ALT.
             // Uppercase spelling (Alt-Shift-F) lowercases into the same arm.
@@ -1252,6 +1284,9 @@ pub fn lookup(mode: Mode, pending: Option<Pending>, key: &KeyEvent) -> Option<Co
             }
             KeyCode::Char('m') if plain => Some(Command::MarkCapture { set: true }),
             KeyCode::Char('\'') if plain => Some(Command::MarkCapture { set: false }),
+            // #16: 'v' is the free action-mode chord for the split toggle; edit
+            // mode keeps typing 'v' (no Edit-mode binding added).
+            KeyCode::Char('v') if plain => Some(Command::SplitToggle),
             KeyCode::Char('-') if key.modifiers == KeyModifiers::ALT => Some(Command::ObjectPrefix),
             // selection ops (Task 7)
             KeyCode::Char('y') if plain => Some(Command::Yank),
@@ -1451,6 +1486,10 @@ fn every_documented_name_maps_to_a_command() {
         "object_prefix",
         "set_mark",
         "jump_mark",
+        "split_toggle",
+        "split_focus",
+        "split_rotate",
+        "split_close",
         "yank",
         "paste_after",
         "paste_before",
@@ -1548,6 +1587,7 @@ fn runtime_arg_and_ownership_commands_are_not_bindable() {
         "sidebar_submit",
         "insert_char",
         "nop",
+        "resize_split",
     ] {
         assert!(
             command_by_name(name).is_none(),
@@ -1567,6 +1607,10 @@ pub fn command_by_name(name: &str) -> Option<Command> {
         "object_prefix" => Some(Command::ObjectPrefix),
         "set_mark" => Some(Command::MarkCapture { set: true }),
         "jump_mark" => Some(Command::MarkCapture { set: false }),
+        "split_toggle" => Some(Command::SplitToggle),
+        "split_focus" => Some(Command::SplitFocus),
+        "split_rotate" => Some(Command::SplitRotate),
+        "split_close" => Some(Command::SplitClose),
         "yank" => Some(Command::Yank),
         "paste_after" => Some(Command::PasteAfter),
         "paste_before" => Some(Command::PasteBefore),
@@ -2153,11 +2197,12 @@ mod tests {
                 Some(Command::Move(Motion::WordBackward, Select::Move)),
                 "C-S-W (kitty) in {m:?}"
             );
-            // the Alt spellings are unbound now
+            // A-b stays unbound; A-w became split_focus in #16 (both modes,
+            // like the A-h / A-l buffer chords in the shared Alt block).
             assert_eq!(
                 lookup(m, None, &key(KeyCode::Char('w'), KeyModifiers::ALT)),
-                None,
-                "A-w unbound in {m:?}"
+                Some(Command::SplitFocus),
+                "A-w split focus in {m:?}"
             );
             assert_eq!(
                 lookup(m, None, &key(KeyCode::Char('b'), KeyModifiers::ALT)),
@@ -2773,6 +2818,28 @@ mod task6_tests {
             command_by_name("jump_mark"),
             Some(Command::MarkCapture { set: false })
         );
+    }
+
+    #[test]
+    fn split_keys_are_bound() {
+        assert_eq!(
+            lookup(Mode::Action, None, &key(KeyCode::Char('v'), KeyModifiers::NONE)),
+            Some(Command::SplitToggle)
+        );
+        assert_eq!(
+            lookup(Mode::Edit, None, &key(KeyCode::Char('v'), KeyModifiers::NONE)),
+            Some(Command::InsertChar('v')) // Edit mode still types 'v' (Review Focus 4)
+        );
+        assert_eq!(
+            lookup(Mode::Action, None, &key(KeyCode::Char('w'), KeyModifiers::ALT)),
+            Some(Command::SplitFocus)
+        );
+        assert_eq!(
+            lookup(Mode::Action, None, &key(KeyCode::Char('v'), KeyModifiers::ALT)),
+            Some(Command::SplitRotate)
+        );
+        assert_eq!(command_by_name("split_toggle"), Some(Command::SplitToggle));
+        assert_eq!(command_by_name("split_close"), Some(Command::SplitClose));
     }
 
     #[test]

@@ -55,6 +55,7 @@ verbatim, newlines and tabs intact, as a single undo step.
 | Ctrl-. | **code actions** — quickfixes/source actions from the language server |
 | Ctrl-K | **hover** — docs for the symbol at the caret (language server) |
 | Alt-h / Alt-l | previous / next buffer (wraps; works with the sidebar open) |
+| Alt-w / Alt-v | split: focus the other pane / flip side-by-side ↔ stacked |
 | Ctrl-O | **suspend to shell** (run lazygit etc., then `fg`) |
 | Ctrl-\ | toggle embedded terminal pane |
 
@@ -104,8 +105,17 @@ Ctrl-A/Ctrl-E (line start/end). Everything else types.
 | `c` | change: delete selection, enter Edit |
 | `/` | find (**regex**, live preview while typing); `n`/`N` cycle, wrapping at buffer edges; reports "no matches" |
 | `u` / `U` | undo / redo |
+| `v` | split: open/close second pane (side-by-side or stacked) |
 | `?` | context-sensitive help popup for the current mode/context |
 | `:` | commands: `w [path]`, `q` (close buffer — also the close path now that `Ctrl-W` jumps words), `wq`, `e path`, `cd [dir]` (`~` expands; an open tree/picker re-roots), `format`, `help` |
+
+**Split views** need two buffers: `v` opens a second pane showing a *different*
+buffer, `Alt-v` flips it side-by-side ↔ stacked, `Alt-w` swaps keyboard focus,
+`v` again closes it. Drag the `│`/`─` divider to resize; a click or wheel
+inside the other pane focuses it, and clicking a buffer's tab focuses the pane
+showing it. The panes never show the same buffer twice — `Alt-h`/`Alt-l` cycle
+only the focused pane and skip the other pane's buffer, and closing a pane's
+buffer refills it or collapses the split.
 
 Prompts own the keyboard and live on the bottom **echo line** — the terminal
 caret sits right at the input position there, like Helix's command line.
@@ -422,6 +432,10 @@ icons = true                 # Nerd Font file-type icons (false for plain fonts)
 | `rename` | action-mode `r` / palette | rename the symbol at the caret (language server) |
 | `next_buffer` | `Alt-l` | cycle to the next buffer (wraps); `Alt-]` is a best-effort alias |
 | `prev_buffer` | `Alt-h` | cycle to the previous buffer (wraps) |
+| `split_toggle` | `v` | split the view / close the split (needs 2 buffers) |
+| `split_focus` | `Alt-w` | focus the other split pane |
+| `split_rotate` | `Alt-v` | flip split direction (side-by-side / stacked) |
+| `split_close` | — (palette only; `v` also closes) | close the split |
 | `suspend` | `Ctrl-O` | suspend to shell |
 | `open_sidebar_tree` | `Ctrl-B` | open directory tree sidebar |
 | `open_sidebar_picker` | `Ctrl-P` | open fuzzy picker sidebar |
