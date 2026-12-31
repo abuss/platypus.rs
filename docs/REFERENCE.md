@@ -86,6 +86,7 @@ plat                     # no args: recent-files picker if history exists, else 
 | Key | Action |
 |---|---|
 | `Alt-H` / `Alt-L` | previous / next buffer (wraps; also with sidebar open) |
+| `Alt-W` / `Alt-V` | split: focus the other pane / flip side-by-side ↔ stacked |
 | `Alt-F` | global workspace search (`rg`) |
 | `Alt-←` / `Alt-→` | shrink / grow sidebar (10–50 cols) — ignored when closed |
 | `Alt-↑` / `Alt-↓` | grow / shrink terminal pane (when open) |
@@ -125,6 +126,7 @@ strings/comments.
 | `u` / `U` | undo / redo |
 | `/` | find prompt · `n` / `N` next / previous match |
 | `%` | jump to matching bracket (`()[]{}` pairs; pairs within viewport highlight) |
+| `v` | split: open/close a second pane (side-by-side or stacked) |
 | `?` | show context-sensitive keybindings for the current mode/context |
 | `g` then `d` / `o` / `g` | goto definition / jump back / open the lazygit overlay |
 | `f` / `F` then a char | jump to char right / left |
@@ -135,6 +137,14 @@ strings/comments.
 | `Esc` | back to Edit mode |
 
 `h/j/k/l` are intentionally **not** bound — arrows are the motion keys.
+
+Split views need two buffers: `v` opens a second pane showing a *different*
+buffer, `Alt-V` flips it side-by-side ↔ stacked, `Alt-W` swaps keyboard focus,
+`v` again closes it. Drag the `│`/`─` divider to resize; a click or wheel
+inside the other pane focuses it, and clicking a buffer's tab focuses the pane
+showing it. The panes never show the same buffer twice — `Alt-H` / `Alt-L`
+cycle only the focused pane and skip the other pane's buffer, and closing a
+pane's buffer refills it or collapses the split.
 
 ### Two-step verbs
 
@@ -286,6 +296,10 @@ An unknown command prints `unknown command: <x>` in the echo line.
 | `global_search` | search project (rg) | `A-f` |
 | `markdown_preview` | preview markdown | — |
 | `match_bracket` | jump to the matching bracket | `%` |
+| `split_toggle` | split the view / close the split | `v` |
+| `split_focus` | focus the other split pane | `A-w` |
+| `split_rotate` | flip split direction (side-by-side / stacked) | `A-v` |
+| `split_close` | close the split | — |
 | `help` | show context-sensitive keybindings | `?` |
 | `format_document` | format buffer via configured formatter or language server | — |
 | `recent_files` | open a recently opened file | — |
@@ -334,7 +348,8 @@ with the install command for built-in defaults.
   palette hints follow your remaps.
 - **Bindable names** (string → command, exactly as the palette names them
   plus these extras): `select_line expand_line begin_select_char jump_char
-  jump_char_back object_prefix set_mark jump_mark yank paste_after paste_before paste
+  jump_char_back object_prefix set_mark jump_mark split_toggle split_focus
+  split_rotate split_close yank paste_after paste_before paste
   delete_selection change help find find_next find_prev save undo redo
   refresh_syntax restart_lsp lsp_status quit suspend command_palette save_as
   new_buffer close_buffer next_buffer prev_buffer open_sidebar_tree
@@ -620,6 +635,8 @@ Click places the caret; drag selects; Shift+click extends; Shift+drag does
 the terminal's native selection. Tab click switches, `×` closes; sidebar row
 click = Enter; border drag resizes the sidebar; wheel scrolls editor /
 sidebar / palette. `[ui] mouse = false` hands the mouse back to the terminal.
+With a split open (`v`), press-drag the `│`/`─` divider to resize the panes,
+and a click or wheel inside the other pane focuses it.
 
 ### Lazygit overlay (`Ctrl-G g` · `:git` · palette `lazygit`)
 
