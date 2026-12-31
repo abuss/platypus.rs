@@ -5702,6 +5702,19 @@ impl App {
                     && (x + 1 == lay.ed_x || x == lay.ed_x)
                     && y >= lay.ed_top
                     && ((y - lay.ed_top) as usize) < lay.view_rows;
+                // grabbing the split divider (its column/row, or one cell to
+                // either side) latches resize-drag mode; the row span covers
+                // the whole editor, either pane being the focused one (#16)
+                self.mouse_split = lay.split.is_some_and(|sg| {
+                    let p = if sg.dir == SplitDir::Horizontal { x } else { y };
+                    let top = (lay.ed_top.min(sg.other.y)) as usize;
+                    let bottom =
+                        (lay.ed_top as usize + lay.view_rows).max((sg.other.y + sg.other.h) as usize);
+                    p.abs_diff(sg.divider) <= 1 && (y as usize) >= top && (y as usize) < bottom
+                });
+                // a press inside the other pane focuses it first, so the
+                // anchor below measures against the pane the pointer is on
+                self.focus_pane_at(area, x, y);
                 self.mouse_down = Some((x, y));
                 self.mouse_moved = false;
                 self.mouse_last = (x, y);
@@ -5724,7 +5737,17 @@ impl App {
                 if (x, y) != (dx, dy) {
                     self.mouse_moved = true;
                 }
-                if self.mouse_border {
+                if self.mouse_split {
+                    let dir = crate::render::layout(area, self).split.map(|sg| sg.dir);
+                    let delta = match dir {
+                        Some(SplitDir::Horizontal) => x as i16 - self.mouse_last.0 as i16,
+                        Some(SplitDir::Vertical) => y as i16 - self.mouse_last.1 as i16,
+                        None => 0,
+                    };
+                    if delta != 0 {
+                        self.handle_command(crate::keymap::Command::ResizeSplit(delta));
+                    }
+                } else if self.mouse_border {
                     let delta = x as i16 - self.mouse_last.0 as i16;
                     if delta != 0 {
                         self.handle_command(crate::keymap::Command::ResizeSidebar(delta));
@@ -5749,6 +5772,7 @@ impl App {
                     return;
                 };
                 self.mouse_border = false;
+                self.mouse_split = false;
                 let mods = self.mouse_mods.union(ev.modifiers); // some terminals report mods on press only
                 self.mouse_anchor = None;
                 if self.mouse_moved {
@@ -5756,9 +5780,36 @@ impl App {
                 }
                 self.mouse_click(area, dx, dy, mods);
             }
-            MK::ScrollUp => self.mouse_scroll(area, x, y, -3),
-            MK::ScrollDown => self.mouse_scroll(area, x, y, 3),
+            MK::ScrollUp | MK::ScrollDown => {
+                // wheeling over the other pane focuses it, then scrolls it (#16)
+                self.focus_pane_at(area, x, y);
+                let delta = if matches!(ev.kind, MK::ScrollUp) { -3 } else { 3 };
+                self.mouse_scroll(area, x, y, delta);
+            }
             _ => {}
+        }
+    }
+
+    /// A press or wheel inside a split's NON-focused pane steals focus there
+    /// first (#16), so the following hit_test/layout run against the pane the
+    /// pointer actually pointed at — hit_test needs no split awareness. Cells
+    /// within one of the divider belong to no pane; the drag latch owns them.
+    fn focus_pane_at(&mut self, area: ratatui::layout::Rect, x: u16, y: u16) {
+        let Some(sg) = crate::render::layout(area, self).split else {
+            return;
+        };
+        let inside = x >= sg.other.x
+            && x < sg.other.x + sg.other.w
+            && y >= sg.other.y
+            && y < sg.other.y + sg.other.h;
+        let far = if sg.dir == SplitDir::Horizontal {
+            x.abs_diff(sg.divider)
+        } else {
+            y.abs_diff(sg.divider)
+        } > 1;
+        if inside && far {
+            self.pane_focus ^= 1;
+            self.sync_active();
         }
     }
 
@@ -6090,7 +6141,18 @@ impl App {
                     return;
                 }
                 self.completion = None;
-                self.active = doc;
+                // a buffer already visible in a pane: its tab focuses that
+                // pane instead of re-pointing the focused pane at it (#16;
+                // Task 5's sync_panes resyncs a stale slot on the next key)
+                if self.panes[1] == Some(doc) {
+                    self.pane_focus = 1;
+                    self.sync_active();
+                } else if self.panes[0] == Some(doc) {
+                    self.pane_focus = 0;
+                    self.sync_active();
+                } else {
+                    self.active = doc;
+                }
                 if close {
                     self.request_close();
                 } else {
@@ -12106,6 +12168,54 @@ mod mouse_tests {
         app.handle_mouse(80, 24, &me(MK::Down(MouseButton::Left), 35, 10, K));
         app.handle_mouse(80, 24, &me(MK::Drag(MouseButton::Left), 33, 10, K));
         assert_eq!(app.sidebar.as_ref().unwrap().width, 34);
+    }
+
+    #[test]
+    fn divider_drag_resizes_split() {
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        app.docs.push(named("b.rs", "B\n"));
+        app.panes = [Some(0), Some(1)]; // H split, split_at 40 -> divider col 40
+        app.handle_mouse(80, 24, &me(MK::Down(MouseButton::Left), 40, 5, K));
+        assert!(app.mouse_split);
+        app.handle_mouse(80, 24, &me(MK::Drag(MouseButton::Left), 45, 5, K));
+        assert_eq!(app.split_at, 45);
+        app.handle_mouse(80, 24, &me(MK::Up(MouseButton::Left), 45, 5, K));
+        assert!(!app.mouse_split);
+        // far from the divider: no latch, normal text click (Review Focus 3)
+        app.handle_mouse(80, 24, &me(MK::Down(MouseButton::Left), 60, 5, K));
+        assert!(!app.mouse_split);
+    }
+
+    #[test]
+    fn click_and_wheel_focus_the_other_pane() {
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        let tall: String = (0..40).map(|i| format!("line{i}\n")).collect();
+        app.docs.push(named("b.rs", &tall));
+        app.panes = [Some(0), Some(1)]; // H split at 40, focus 0
+        // click inside pane B at (60, 2):
+        click(&mut app, 60, 2, K);
+        assert_eq!(app.pane_focus, 1);
+        assert_eq!(app.active, 1); // and the caret lands in doc B
+        // wheel over pane B while focus is back on 0: focus switches, that doc scrolls
+        app.pane_focus = 0;
+        app.docs[1].cursor = app.docs[1].rope.line_to_char(21); // near bottom: wheel must scroll
+        app.handle_mouse(80, 24, &me(MK::ScrollDown, 60, 2, K));
+        assert_eq!(app.pane_focus, 1);
+        assert!(app.docs[1].scroll_row > 0);
+    }
+
+    #[test]
+    fn tab_click_focuses_pane_showing_that_buffer() {
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("one.rs", "a\n");
+        app.docs.push(named("two.rs", "b\n"));
+        app.panes = [Some(0), Some(1)]; // panes [0, 1], focus 0; tabs on (2 docs)
+        // label spans: "[one.rs] ×" at 0..10, "two.rs" at 11..17 (see tab_line)
+        click(&mut app, 13, 0, K);
+        assert_eq!(app.pane_focus, 1);
+        assert_eq!(app.active, 1);
     }
 
     #[test]
