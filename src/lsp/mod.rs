@@ -310,6 +310,18 @@ impl LspHub {
         self.servers.get(&key).and_then(|s| s.sync_kind)
     }
 
+    /// A live (Attaching or Ready) server for (lang, root) exists (#80 status).
+    pub fn has_live_server(&self, lang: &str, root: &Path) -> bool {
+        let key = ServerKey {
+            lang: leak_lang(lang),
+            root: root.to_path_buf(),
+        };
+        matches!(
+            self.servers.get(&key).map(|s| &s.state),
+            Some(ServerState::Ready) | Some(ServerState::Attaching { .. })
+        )
+    }
+
     /// Drain all queued events. Processes hub-internal events (Ready transitions) before return.
     /// Test-only: push a synthetic event into the hub's channel (simulates server output).
     #[cfg(test)]
@@ -679,6 +691,38 @@ pub fn command_for(cfg: &crate::config::Config, lang: &str) -> Option<Vec<String
     default_cmd.map(|strs| strs.into_iter().map(|s| s.to_string()).collect())
 }
 
+/// Install hint for every built-in default server (#80) — the lazy fix for
+/// missing binaries: tell the user the exact command instead of downloading
+/// per-server release matrices we'd have to babysit forever.
+pub fn install_hint(lang: &str) -> Option<&'static str> {
+    let (c, lua) = if cfg!(target_os = "macos") {
+        ("brew install clangd", "brew install lua-language-server")
+    } else {
+        ("sudo apt install clangd", "sudo apt install lua-language-server")
+    };
+    Some(match lang {
+        "rust" => "rustup component add rust-analyzer",
+        "c" => c,
+        "toml" => "cargo install taplo-cli",
+        "markdown" => "npm install -g marksman",
+        "bash" => "npm install -g bash-language-server",
+        "json" => "npm install -g vscode-langservers-extracted",
+        "python" => "pip install python-lsp-server",
+        "go" => "go install golang.org/x/tools/gopls@latest",
+        "lua" => lua,
+        _ => return None,
+    })
+}
+
+/// Is `cmd` (an argv[0]) executable? PATH scan or direct path check, std only.
+pub fn binary_on_path(cmd: &str) -> bool {
+    if cmd.contains('/') {
+        return std::path::Path::new(cmd).exists();
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -828,6 +872,30 @@ mod tests {
         let (mut hub, root) = fake_caps_server("syncc", "\"hoverProvider\":true");
         assert_eq!(hub.sync_kind("syncc", &root), None);
         hub.shutdown_all();
+    }
+
+    #[test]
+    fn install_hint_names_a_command_for_every_default_server() {
+        for lang in ["rust", "c", "toml", "markdown", "bash", "json", "python", "go", "lua"] {
+            let hint = install_hint(lang).expect("every default server gets an install hint");
+            assert!(hint.len() > 3, "{lang} hint too thin: {hint}");
+        }
+        assert_eq!(install_hint("koka"), None, "no hint without a default server");
+        // platform-aware entries must resolve for the build target
+        let c = install_hint("c").unwrap();
+        if cfg!(target_os = "macos") {
+            assert_eq!(c, "brew install clangd");
+        } else {
+            assert_eq!(c, "sudo apt install clangd");
+        }
+    }
+
+    #[test]
+    fn binary_on_path_checks_path_lookup_and_absolute_paths() {
+        assert!(binary_on_path("sh"), "sh is on PATH wherever the suite runs");
+        assert!(binary_on_path("/bin/sh"));
+        assert!(!binary_on_path("plat-definitely-not-installed-xyz"));
+        assert!(!binary_on_path("/nonexistent/plat-lsp-fake"));
     }
 
     #[test]
