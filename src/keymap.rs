@@ -1587,6 +1587,7 @@ fn runtime_arg_and_ownership_commands_are_not_bindable() {
         "sidebar_submit",
         "insert_char",
         "nop",
+        "resize_split",
     ] {
         assert!(
             command_by_name(name).is_none(),

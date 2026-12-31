@@ -785,11 +785,66 @@ impl App {
         }
     }
 
+    /// Walk buffers by `dir`, skipping the doc the other pane is showing so a
+    /// split never ends up with the same buffer twice. Unsplit the skip set is
+    /// empty, which is exactly the old `active ± 1 mod n` walk.
     fn cycle_buffer(&mut self, dir: isize) {
-        if self.docs.len() > 1 {
-            self.active =
-                (self.active as isize + dir).rem_euclid(self.docs.len() as isize) as usize;
+        let n = self.docs.len();
+        if n > 1 {
+            let skip = if self.panes[1].is_some() {
+                self.panes[1 - self.pane_focus]
+            } else {
+                None
+            };
+            let from = self.panes[self.pane_focus].unwrap_or(self.active) as isize;
+            for k in 1..=n {
+                let cand = (from + dir * k as isize).rem_euclid(n as isize) as usize;
+                if Some(cand) != skip {
+                    self.set_pane_doc(self.pane_focus, cand);
+                    break;
+                }
+            }
         }
+    }
+
+    /// Adopt a direct `self.active = …` assignment into the pane slots.
+    /// ponytail: resync at the top of every command instead of auditing every
+    /// `self.active =` site (~30 of them); the ceiling is that a direct
+    /// assignment stays stale until the next command, so the two sites whose
+    /// effect the user watches (open_path, tab click) call this themselves.
+    fn sync_panes(&mut self) {
+        if self.panes[1].is_none() {
+            self.panes[0] = Some(self.active);
+        } else if self.panes[self.pane_focus] != Some(self.active) {
+            self.set_pane_doc(self.pane_focus, self.active);
+        }
+    }
+
+    /// After `docs.remove(active)`: shift slot indices past the removed doc,
+    /// drop the ones that pointed at it, refill the emptied pane with the first
+    /// doc the other pane is not showing, and collapse when fewer than 2
+    /// distinct buffers are left. Clamps `active` too (the removed index is gone).
+    fn repair_panes_after_close(&mut self) {
+        let removed = self.active; // caller left `active` at the doc it removed
+        self.active = self.active.min(self.docs.len() - 1);
+        for slot in self.panes.iter_mut() {
+            *slot = match *slot {
+                Some(i) if i == removed => None,
+                Some(i) if i > removed => Some(i - 1),
+                other => other,
+            };
+        }
+        let other = self.panes[1 - self.pane_focus];
+        if self.panes[self.pane_focus].is_none() {
+            if let Some(idx) = (0..self.docs.len()).find(|i| Some(*i) != other) {
+                self.panes[self.pane_focus] = Some(idx);
+            } else {
+                self.panes[0] = self.panes[0].or(self.panes[1]);
+                self.panes[1] = None;
+                self.pane_focus = 0;
+            }
+        }
+        self.sync_active();
     }
 
     /// Drain LSP events, converting diagnostics to char-coords and handling server deaths.
@@ -3554,6 +3609,9 @@ impl App {
 
     pub fn handle_command(&mut self, cmd: crate::keymap::Command) {
         use crate::keymap::Command::*;
+        // the one entry point every key/palette/mouse command passes through,
+        // so pane slots can never go stale (see sync_panes)
+        self.sync_panes();
         if matches!(cmd, Help) {
             self.open_help_menu();
             return;
@@ -5667,6 +5725,7 @@ impl App {
             Ok(d) => {
                 self.docs.push(d);
                 self.active = self.docs.len() - 1;
+                self.sync_panes(); // a split shows the new buffer in the focused pane
                 self.mode = Mode::Edit;
                 let idx = self.active;
                 self.lsp_attach(idx);
@@ -6152,6 +6211,7 @@ impl App {
                     self.sync_active();
                 } else {
                     self.active = doc;
+                    self.sync_panes(); // show it in the focused pane right now
                 }
                 if close {
                     self.request_close();
@@ -6431,7 +6491,7 @@ impl App {
             }
         }
         self.docs.remove(self.active);
-        self.active = self.active.min(self.docs.len() - 1);
+        self.repair_panes_after_close();
     }
 
     fn paste(&mut self, after: bool) {
@@ -11557,6 +11617,67 @@ mod goto_tests {
         // nudge clamps (upper clamp against screen width happens in layout, Task 2)
         app.handle_command(crate::keymap::Command::ResizeSplit(-500));
         assert_eq!(app.split_at, crate::app::SPLIT_MIN_COLS);
+    }
+
+    #[test]
+    fn cycle_skips_other_panes_buffer() {
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        app.docs.push(named("b.rs", "B\n"));
+        app.docs.push(named("c.rs", "C\n"));
+        app.panes = [Some(0), Some(2)];
+        app.pane_focus = 0;
+        app.active = 0;
+        app.handle_command(crate::keymap::Command::NextBuffer); // Alt-l
+        assert_eq!(app.panes, [Some(1), Some(2)]); // NOT [Some(2), Some(2)]
+        assert_eq!(app.active, 1);
+        app.handle_command(crate::keymap::Command::NextBuffer); // wraps, skipping 2
+        assert_eq!(app.panes, [Some(0), Some(2)]);
+    }
+
+    #[test]
+    fn close_refills_or_collapses() {
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        app.docs.push(named("b.rs", "B\n"));
+        app.docs.push(named("c.rs", "C\n"));
+        app.panes = [Some(0), Some(1)];
+        app.pane_focus = 1;
+        app.active = 1;
+        app.handle_command(crate::keymap::Command::CloseBuffer); // closes doc 1
+        // docs.remove shifted the surviving c down to 1, so the refilled slot
+        // holds that buffer under its new index.
+        assert_eq!(app.panes, [Some(0), Some(1)]); // pane refilled, split stays
+        assert_eq!(
+            app.docs[app.panes[1].unwrap()].path.as_deref(),
+            Some(std::path::Path::new("c.rs"))
+        );
+        app.handle_command(crate::keymap::Command::CloseBuffer); // closes doc 2
+        assert_eq!(app.panes, [Some(0), None]); // <2 distinct buffers: collapse
+        assert_eq!(app.pane_focus, 0);
+    }
+
+    #[test]
+    fn direct_active_moves_resync_panes() {
+        // Review Focus 5: palette-style direct assignment must not leave stale slots
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        app.docs.push(named("b.rs", "B\n"));
+        app.docs.push(named("c.rs", "C\n"));
+        app.panes = [Some(0), Some(1)];
+        app.pane_focus = 0;
+        app.active = 2; // like palette file-open does
+        // mirrors lib.rs::run(): Action-mode 'v' → SplitToggle, and the command
+        // entry point resyncs the slots before the command body sees them.
+        app.mode = Mode::Action;
+        let key = crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('v'),
+            crossterm::event::KeyModifiers::NONE,
+        );
+        let cmd = crate::keymap::lookup_with(&app.config.keys, app.mode, app.pending, &key)
+            .expect("'v' is the action-mode split toggle");
+        app.handle_command(cmd);
+        assert_eq!(app.panes[0], Some(2));
     }
 
     #[test]
