@@ -10,6 +10,14 @@ pub enum Mode {
     Action,
 }
 
+/// Split orientation (#16): Horizontal = side-by-side (left|right, default),
+/// Vertical = stacked (top|bottom).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitDir {
+    Horizontal,
+    Vertical,
+}
+
 /// Who owns keyboard input — determines routing priority in the event loop.
 #[derive(Debug, PartialEq, Eq)]
 pub enum KeyOwner {
@@ -75,6 +83,16 @@ fn starts_completion(
 pub struct App {
     pub docs: Vec<Document>,
     pub active: usize,
+    /// Split-view pane slots (#16): doc index per pane; `panes[1] == None`
+    /// means unsplit. Kept consistent with `active` by `sync_active`.
+    pub panes: [Option<usize>; 2],
+    pub pane_focus: usize,
+    pub split_dir: SplitDir,
+    /// Divider position in cells from the editor area's left/top edge;
+    /// layout clamps it against the screen (Task 2).
+    pub split_at: u16,
+    /// True while a split-divider mouse drag is in flight (Task 4).
+    pub mouse_split: bool,
     pub mode: Mode,
     /// (message, is_error)
     pub status: Option<(String, bool)>,
@@ -280,6 +298,11 @@ pub struct PaletteRow {
 }
 
 pub(crate) const PALETTE_MAX_ROWS: usize = 10;
+
+/// Split layout minimums (#16): each pane keeps at least this many cells;
+/// Task 2's layout enforces them when placing the divider.
+pub const SPLIT_MIN_COLS: u16 = 10;
+pub const SPLIT_MIN_ROWS: u16 = 3;
 
 /// Active completion dropdown menu.
 #[derive(Debug, Clone)]
@@ -605,6 +628,11 @@ impl App {
             toasts: Vec::new(),
             docs,
             active: 0,
+            panes: [Some(0), None],
+            pane_focus: 0,
+            split_dir: SplitDir::Horizontal,
+            split_at: 40,
+            mouse_split: false,
             mode: Mode::Edit,
             status,
             quit: false,
@@ -704,6 +732,57 @@ impl App {
 
     pub fn doc_mut(&mut self) -> &mut Document {
         &mut self.docs[self.active]
+    }
+
+    /// Keep `active` pointing at the focused pane's doc (the sync invariant
+    /// that makes every doc()/doc_mut() caller pane-aware for free, #16).
+    fn sync_active(&mut self) {
+        self.active = self.panes[self.pane_focus].unwrap_or(self.active);
+    }
+
+    /// Show doc `idx` in pane `pane`; never show one doc in both panes: if
+    /// the other pane already has it, swap the slots instead (Review Focus 5).
+    pub fn set_pane_doc(&mut self, pane: usize, idx: usize) {
+        let other = 1 - pane;
+        if self.panes[other] == Some(idx) {
+            self.panes[other] = self.panes[pane];
+        }
+        self.panes[pane] = Some(idx);
+        self.sync_active();
+    }
+
+    /// Open the split: pane 1 gets the first doc walking forward from the
+    /// focused pane's doc + 1 (mod docs.len()) that pane 0 does not show.
+    fn try_open_split(&mut self) {
+        let n = self.docs.len();
+        let from = self.panes[self.pane_focus].unwrap_or(0);
+        let cand = (0..n)
+            .map(|k| (from + 1 + k) % n)
+            .find(|i| self.panes[0] != Some(*i));
+        match cand {
+            Some(idx) => {
+                self.panes[1] = Some(idx);
+                self.sync_active();
+                self.status = Some((self.split_dir_note().to_string(), false));
+            }
+            None => self.status = Some(("split needs 2 buffers".to_string(), false)),
+        }
+    }
+
+    /// Close the split; the focused pane's doc stays visible in pane 0.
+    fn collapse_split(&mut self) {
+        self.panes[0] = self.panes[self.pane_focus];
+        self.panes[1] = None;
+        self.pane_focus = 0;
+        self.sync_active();
+    }
+
+    fn split_dir_note(&self) -> &'static str {
+        if self.split_dir == SplitDir::Horizontal {
+            "split: left|right"
+        } else {
+            "split: top|bottom"
+        }
     }
 
     fn cycle_buffer(&mut self, dir: isize) {
@@ -3872,6 +3951,40 @@ impl App {
                 }
             }
             ObjectPrefix => self.pending = Some(crate::keymap::Pending::Object),
+            // split views (#16)
+            SplitToggle => {
+                if self.panes[1].is_some() {
+                    self.collapse_split();
+                    self.status = Some((self.split_dir_note().to_string(), false));
+                } else {
+                    self.try_open_split();
+                }
+            }
+            SplitFocus => {
+                if self.panes[1].is_none() {
+                    self.status = Some(("not split".to_string(), false));
+                } else {
+                    self.pane_focus ^= 1;
+                    self.sync_active();
+                }
+            }
+            SplitRotate => {
+                self.split_dir = if self.split_dir == SplitDir::Horizontal {
+                    SplitDir::Vertical
+                } else {
+                    SplitDir::Horizontal
+                };
+            }
+            SplitClose => {
+                self.collapse_split();
+                self.status = Some((self.split_dir_note().to_string(), false));
+            }
+            ResizeSplit(delta) => {
+                if self.panes[1].is_some() {
+                    // upper clamp against the real screen width lives in layout (Task 2)
+                    self.split_at = self.split_at.saturating_add_signed(delta).max(SPLIT_MIN_COLS);
+                }
+            }
             Yank => {
                 if let Some((a, b)) = self.doc().selection() {
                     self.clipboard = self.doc().slice(a, b - a);
@@ -6422,6 +6535,15 @@ impl App {
         (d.scroll_row, d.scroll_col) =
             crate::render::clamp_scroll(row, col, view, (d.scroll_row, d.scroll_col));
     }
+}
+
+/// Test helper: a named doc with given content, shared by the test modules
+/// via their `use super::*` (#16: also used by the split pane tests).
+#[cfg(test)]
+fn named(name: &str, content: &str) -> Document {
+    let mut d = Document::from_str(content);
+    d.path = Some(std::path::PathBuf::from(name));
+    d
 }
 
 /// Expand a leading `~` / `~/…` to $HOME; no shell-style `~user` support.
@@ -11334,6 +11456,36 @@ mod goto_tests {
     }
 
     #[test]
+    fn split_toggle_model_invariants() {
+        let mut app = App::new(vec![]);
+        app.docs[0] = named("a.rs", "A\n");
+        // one buffer: toggle notes and stays unsplit
+        app.handle_command(crate::keymap::Command::SplitToggle);
+        assert_eq!(app.panes, [Some(0), None]);
+        assert!(app.status.as_ref().unwrap().0.contains("2 buffers"));
+        app.docs.push(named("b.rs", "B\n"));
+        app.handle_command(crate::keymap::Command::SplitToggle);
+        assert_eq!(app.panes, [Some(0), Some(1)]);
+        assert_eq!(app.active, 0); // focus stays
+        app.handle_command(crate::keymap::Command::SplitFocus);
+        assert_eq!(app.active, 1);
+        // set_pane_doc must never show one buffer twice: opening b in the
+        // focused pane swaps the slots instead (Review Focus 5)
+        app.set_pane_doc(app.pane_focus, 0);
+        assert_eq!(app.panes, [Some(1), Some(0)]);
+        assert_eq!(app.active, 0);
+        app.handle_command(crate::keymap::Command::SplitClose);
+        assert_eq!(app.panes, [Some(0), None]); // collapse leaves focus at 0
+        // rotate flips dir and never touches slots
+        app.handle_command(crate::keymap::Command::SplitToggle);
+        app.handle_command(crate::keymap::Command::SplitRotate);
+        assert_eq!(app.split_dir, SplitDir::Vertical);
+        // nudge clamps (upper clamp against screen width happens in layout, Task 2)
+        app.handle_command(crate::keymap::Command::ResizeSplit(-500));
+        assert_eq!(app.split_at, crate::app::SPLIT_MIN_COLS);
+    }
+
+    #[test]
     fn completion_and_goto_pending_coexist() {
         // Both pending_completion and pending_goto can be set; each consumes only its id
         let (mut app, path) = make_app_with_file("coex.rs", "fn x() {}\n");
@@ -11815,11 +11967,6 @@ mod mouse_tests {
     fn click(app: &mut App, x: u16, y: u16, mods: KeyModifiers) {
         app.handle_mouse(80, 24, &me(MK::Down(MouseButton::Left), x, y, mods));
         app.handle_mouse(80, 24, &me(MK::Up(MouseButton::Left), x, y, mods));
-    }
-    fn named(name: &str, content: &str) -> crate::document::Document {
-        let mut d = crate::document::Document::from_str(content);
-        d.path = Some(std::path::PathBuf::from(name));
-        d
     }
     fn tall_app() -> App {
         let mut app = App::new(vec![]);
