@@ -294,6 +294,9 @@ pub fn apply_resize(app: &mut crate::app::App, size: (u16, u16)) {
         .unwrap_or(0);
     // Match layout()'s terminal_h formula exactly so scroll clamping and
     // painting can never disagree about how many editor rows are visible.
+    if let Some(menu) = &mut app.palette_menu {
+        crate::app::keep_palette_selection_visible(menu, size.1);
+    }
     let terminal_h = if app.git_pane.as_ref().is_some_and(|g| g.visible) {
         view_height(size.1, app.docs.len() >= 2) as u16
     } else {
@@ -633,30 +636,35 @@ pub(crate) fn popup_geom(
     app: &App,
     menu: &crate::app::PaletteMenu,
 ) -> PopGeom {
-    let show_n = crate::app::PALETTE_MAX_ROWS
-        .min(menu.rows.len())
-        .min(area.height.saturating_sub(4) as usize); // border + filter + border = 3 extra rows
-    // Popup width: longest content line, capped at area.width-2
-    let mut content_w = palette_filter_line(menu).chars().count();
-    for it in menu.rows[menu.top..].iter().take(show_n) {
-        let name: String = it.name.chars().take(40).collect();
-        let desc: String = it.desc.chars().take(28).collect();
-        let hint = row_hint(it, &app.config.keys);
-        content_w = content_w.max(format!("{:<16}{:<28}{}", name, desc, hint).chars().count());
-    }
-    let w = (content_w as u16 + 2)
-        .min(area.width.saturating_sub(2))
-        .max(4)
-        .min(area.width);
+    let show_n = crate::app::palette_window_rows(area.height, menu.kind).min(menu.rows.len());
     // Height: border-top + filter + rows + border-bottom
     let h = (show_n as u16 + 3)
         .min(area.height.saturating_sub(2))
         .max(3)
         .min(area.height);
+    let (w, y0) = if matches!(menu.kind, crate::app::PaletteKind::Recent) {
+        let mut content_w = palette_filter_line(menu).chars().count();
+        for it in menu.rows[menu.top..].iter().take(show_n) {
+            let name: String = it.name.chars().take(40).collect();
+            let desc: String = it.desc.chars().take(28).collect();
+            let hint = row_hint(it, &app.config.keys);
+            content_w = content_w.max(format!("{:<16}{:<28}{}", name, desc, hint).chars().count());
+        }
+        let w = (content_w as u16 + 2)
+            .min(area.width.saturating_sub(2))
+            .max(4)
+            .min(area.width);
+        (w, (area.height.saturating_sub(h)) / 2)
+    } else {
+        let w = ((area.width as u32 * 80 / 100) as u16)
+            .max(4)
+            .min(area.width);
+        // Top-center, with one row of breathing room when it fits.
+        (w, u16::from(h < area.height))
+    };
     PopGeom {
-        // Center
         x0: (area.width.saturating_sub(w)) / 2,
-        y0: (area.height.saturating_sub(h)) / 2,
+        y0,
         w,
         h,
         show_n,
@@ -2677,19 +2685,21 @@ mod tests {
             app7.ensure_syntax(22);
             app7.handle_command(crate::keymap::Command::CommandPalette);
             let buf7 = buffer_of(&app7, 40, 24);
-            // every keyword line sits under a painted popup cell: filter padding (y=6),
-            // first row (y=7), mid rows (y=11) — none may keep the keyword fg
-            for y in [6u16, 7, 11, 15] {
+            let menu = app7.palette_menu.as_ref().unwrap();
+            let g = popup_geom(Rect::new(0, 0, 40, 24), &app7, menu);
+            // Every sampled point is inside the popup, never the left border.
+            let x = g.x0 + 1;
+            for y in [g.y0 + 1, g.y0 + 2, g.y0 + 7, g.y0 + g.h - 2] {
                 assert_eq!(
-                    buf7[(4u16, y)].fg,
+                    buf7[(x, y)].fg,
                     Color::Reset,
-                    "palette cell (4,{y}) must not inherit syntax fg from the text below"
+                    "palette cell ({x},{y}) must not inherit syntax fg from the text below"
                 );
             }
-            assert_eq!(
-                buf7[(4u16, 7)].symbol(),
-                "v",
-                "sanity: (4,7) is a painted row cell (\"save\")"
+            assert_ne!(
+                buf7[(x, g.y0 + 2)].symbol(),
+                "│",
+                "sanity: sampled coordinate is inside the first row"
             );
         }
 
@@ -2847,6 +2857,9 @@ mod tests {
         let mut app = App::new(vec![]);
         app.mode = crate::app::Mode::Action;
         app.handle_command(crate::keymap::Command::Help);
+        let menu = app.palette_menu.as_ref().unwrap();
+        let g = popup_geom(ratatui::layout::Rect::new(0, 0, 80, 24), &app, menu);
+        assert_eq!((g.x0, g.y0, g.w), (8, 1, 64));
         let buf = buffer_of(&app, 80, 24);
         let mut rendered = String::new();
         for y in 0..24u16 {
@@ -2863,6 +2876,39 @@ mod tests {
             rendered.contains("Esc") && rendered.contains("Edit mode"),
             "context row painted"
         );
+    }
+
+    #[test]
+    fn palette_popup_is_wide_tall_and_top_centered() {
+        let mut app = App::new(vec![]);
+        app.handle_command(crate::keymap::Command::CommandPalette);
+        let menu = app.palette_menu.as_ref().unwrap();
+        let g = popup_geom(ratatui::layout::Rect::new(0, 0, 80, 24), &app, menu);
+        assert_eq!((g.x0, g.y0), (8, 1));
+        assert_eq!((g.w, g.h), (64, 19));
+        assert_eq!(g.show_n, 16);
+    }
+
+    #[test]
+    fn recent_popup_keeps_its_compact_geometry() {
+        let app = App::new(vec![]);
+        let row = crate::app::PaletteRow {
+            name: String::new(),
+            desc: String::new(),
+            cmd: None,
+            path: None,
+            default_hint: None,
+        };
+        let menu = crate::app::PaletteMenu {
+            filter: String::new(),
+            sel: 0,
+            top: 0,
+            kind: crate::app::PaletteKind::Recent,
+            rows: vec![row; 20],
+        };
+        let g = popup_geom(ratatui::layout::Rect::new(0, 0, 80, 24), &app, &menu);
+        assert_eq!((g.y0, g.show_n), (5, 10));
+        assert!(g.w < 64);
     }
 
     #[test]
