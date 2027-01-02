@@ -1,4 +1,4 @@
-# plat — Phase 0 Design (MVP)
+# platypus — Phase 0 Design (MVP)
 
 Date: 2026-11-01
 Status: approved conversationally (sections 1–4), pending written-spec review
@@ -6,7 +6,7 @@ Parent doc: PLAN.md
 
 ## Purpose
 
-`plat` (platypus) is a terminal text editor where **edit mode is home**:
+`platypus` (platypus) is a terminal text editor where **edit mode is home**:
 typing always goes straight into the buffer. **Esc** enters a slim *action
 mode* used to reduce keystrokes and finger stress — moving, selecting,
 searching, acting on visible selections. Phase 0 is the hypothesis test:
@@ -51,7 +51,7 @@ must stay unbound.
 Edit mode additionally captures Ctrl-A / Ctrl-E for line start/end
 (readline habit).
 
-Ctrl-Z normally suspends a shell; plat captures it for undo — suspend
+Ctrl-Z normally suspends a shell; platypus captures it for undo — suspend
 lives on Ctrl-O.
 
 ### Edit mode captures
@@ -88,7 +88,7 @@ Single crate, ~8 modules:
 
 | Module | Job |
 |---|---|
-| `main.rs` | CLI (`plat [files...]`), terminal init/restore, panic hook that restores the terminal, event loop start |
+| `main.rs` | CLI (`platypus [files...]`), terminal init/restore, panic hook that restores the terminal, event loop start |
 | `app.rs` | State: `Vec<Document>`, active index, mode, viewport scroll, prompt state, status messages; owns the tick loop |
 | `keymap.rs` | Edit/action/global binding tables: key → `Command` |
 | `document.rs` | One file: `Rope`, dirty flag, path, cursor + `selections: Vec` (single selection anchor/head in Phase 0; Vec now so multi-cursor is a widening, not a rewrite), viewport, load/save/reload |
@@ -102,7 +102,7 @@ Data flow: `event::poll(10 ms)` → decode → keymap → `Command` → mutate
 Document/App → redraw. Rendering is immediate; ratatui's buffer diff
 handles terminal updates. No async, no worker threads.
 
-CLI: `plat` (empty buffer) or `plat file…` (each becomes a buffer, first
+CLI: `platypus` (empty buffer) or `platypus file…` (each becomes a buffer, first
 active). No stdin support in Phase 0.
 
 ## 3. Edge cases and error handling
@@ -130,7 +130,7 @@ active). No stdin support in Phase 0.
   - keymap dispatch: for each mode, key → expected `Command`
   - render slice math: offset/scroll on fake ropes — empty doc, cursor
     past EOL, one-column terminal
-- One integration test: spawn `plat` against a temp file, simulate key
+- One integration test: spawn `platypus` against a temp file, simulate key
   events (type → Esc → action keys → save), assert file contents; catches
   terminal init/restore regressions.
 - Acceptance = PLAN.md protocol: two weeks as sole daily driver with a

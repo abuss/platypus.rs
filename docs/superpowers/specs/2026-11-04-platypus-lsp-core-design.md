@@ -4,7 +4,7 @@ Date: 2026-11-04 · Work order: PLAN.md #5 (first phase) · Status: approved con
 
 ## Objective
 
-plat talks to real language servers without ever blocking, freezing, or
+platypus talks to real language servers without ever blocking, freezing, or
 distorting typing. Phase one ships exactly three features end-to-end:
 
 1. **publishDiagnostics** — gutter badges, status count, message-on-point, `[`/`]` next/prev.
@@ -44,7 +44,7 @@ servers) is **phase 2** — named here, not built.
   `textDocumentSync: Full`, `completion: {}`, `definition: {}`,
   `publishDiagnostics` accepted. Wait for the reply **without blocking input**: the
   buffer enters "attaching" state; requests/didOpen queue until ready.
-- On plat exit: `shutdown` request + `exit` notification per server; kill after 300 ms.
+- On platypus exit: `shutdown` request + `exit` notification per server; kill after 300 ms.
 - Crash/dead: `Died` event or write error → status note
   (`lsp: rust server died`), one automatic respawn allowed per language per
   session (on next request), then disabled for the session.
@@ -148,7 +148,7 @@ stdout garbage is counted as stream error → dead.
 
 ## Testing
 
-- **`PLAT_LSP_MOCK=1` dev switch** (same precedent as `PLAT_PANIC`): the plat binary
+- **`PLATYPUS_LSP_MOCK=1` dev switch** (same precedent as `PLATYPUS_PANIC`): the platypus binary
   instead runs as a deterministic stdio LSP server: canned `initialize`, pushes 2
   diagnostics after `didOpen` (one warn one error), completion list of 3 (one
   snippet, one with `textEdit`), definition → one location in the same file
@@ -160,7 +160,7 @@ stdout garbage is counted as stream error → dead.
 - Flow (mock-backed): diagnostics badge + `1E 1W` count + `[`/`]` jumps; Ctrl-Space
   menu → Tab → Enter inserts; Tab-at-word triggers, Tab-on-blank indents; Ctrl-] jumps
   to mock location, `g o` returns; kill mock → status note + editor still works.
-- pty smoke: release plat, mock server, real keys, exit 0, no panics.
+- pty smoke: release platypus, mock server, real keys, exit 0, no panics.
 
 ## Acceptance reporting
 

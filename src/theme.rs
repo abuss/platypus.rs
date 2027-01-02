@@ -709,7 +709,7 @@ mod tests {
 
     fn tmp_themes_dir() -> std::path::PathBuf {
         let pid = std::process::id();
-        let dir = std::path::PathBuf::from(format!("/tmp/opencode/plat-themes-{pid}"));
+        let dir = std::path::PathBuf::from(format!("/tmp/opencode/platypus-themes-{pid}"));
         std::fs::create_dir_all(&dir).ok();
         dir
     }
@@ -790,7 +790,7 @@ mod tests {
     #[test]
     fn file_shadows_builtin() {
         let pid = std::process::id();
-        let themes_dir = std::path::PathBuf::from(format!("/tmp/opencode/plat-shadow-{pid}"));
+        let themes_dir = std::path::PathBuf::from(format!("/tmp/opencode/platypus-shadow-{pid}"));
         std::fs::create_dir_all(&themes_dir).unwrap();
         std::fs::write(
             themes_dir.join("light.toml"),
@@ -818,7 +818,7 @@ mod tests {
     #[test]
     fn bad_values_warn_not_fatal() {
         let pid = std::process::id();
-        let themes_dir = std::path::PathBuf::from(format!("/tmp/opencode/plat-bad-{pid}"));
+        let themes_dir = std::path::PathBuf::from(format!("/tmp/opencode/platypus-bad-{pid}"));
         std::fs::create_dir_all(&themes_dir).unwrap();
         std::fs::write(
             themes_dir.join("dark.toml"),
@@ -879,7 +879,7 @@ mod tests {
             "[theme.ui]\ndefault = { fg = \"#cdd6f4\", bg = \"#1e1e2e\" }\n",
         )
         .unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(p.default.fg, Some(Color::Rgb(0xcd, 0xd6, 0xf4)));
         assert_eq!(p.default.bg, Some(Color::Rgb(0x1e, 0x1e, 0x2e)));
         assert!(
@@ -902,7 +902,7 @@ mod tests {
             "light built-in: distinct from a light editor bg"
         );
         let cfg = crate::config::from_str("[theme.ui]\nmenu_bg = { bg = \"#123456\" }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(
             p.menu_bg.bg,
             Some(Color::Rgb(0x12, 0x34, 0x56)),
@@ -927,7 +927,7 @@ mod tests {
             "light built-in: same"
         );
         let cfg = crate::config::from_str("[theme.ui]\nline_no = { fg = \"#45475a\" }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(p.line_no.fg, Some(Color::Rgb(69, 71, 90)), "fg override");
         assert!(
             notes.is_empty(),
@@ -977,7 +977,7 @@ mod tests {
         );
         let cfg =
             crate::config::from_str("[theme.ui]\nsidebar_dir = { fg = \"#89b4fa\" }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(
             p.sidebar_dir.fg,
             Some(Color::Rgb(137, 180, 250)),
@@ -1010,7 +1010,7 @@ mod tests {
         );
         let cfg =
             crate::config::from_str("[theme.ui]\ncurrent_line_no = { fg = \"red\" }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(p.current_line_no.fg, Some(Color::Red), "fg override");
         assert!(
             p.current_line_no
@@ -1038,7 +1038,7 @@ mod tests {
             "light inherits"
         );
         let cfg = crate::config::from_str("[theme.ui]\nstatus_mode = { bold = true }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert!(
             p.status_mode.add_modifier.contains(Modifier::REVERSED),
             "override merges onto built-in"
@@ -1060,7 +1060,7 @@ mod tests {
             "light built-in fg"
         );
         let cfg = crate::config::from_str("[theme.ui]\nbreadcrumbs = { bold = true }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(
             p.breadcrumbs.fg,
             Some(Color::DarkGray),
@@ -1084,7 +1084,7 @@ mod tests {
         );
         let cfg =
             crate::config::from_str("[theme.ui]\npalette_sel = { bg = \"#ff0000\" }\n").unwrap();
-        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+        let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
         assert_eq!(p.palette_sel.bg, Some(Color::Rgb(255, 0, 0)));
         assert!(
             notes.is_empty(),

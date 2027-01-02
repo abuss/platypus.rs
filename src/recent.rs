@@ -81,7 +81,7 @@ mod tests {
 
     #[test]
     fn record_moves_to_front_dedups_and_caps() {
-        let dir = std::env::temp_dir().join(format!("plat_recent_mod_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus_recent_mod_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let files: Vec<PathBuf> = (0..(MAX_RECENT + 5))
             .map(|i| {
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn save_load_roundtrip_drops_missing_and_survives_garbage() {
-        let dir = std::env::temp_dir().join(format!("plat_recent_io_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus_recent_io_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("nested/recent.json"); // parent must be auto-created
         let keep = dir.join("keep.rs");

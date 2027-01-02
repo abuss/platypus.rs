@@ -2,7 +2,7 @@
 
 Working order for open issues, derived from the 2026-12 audit against the Go
 port (`abuss/platypus`). Several new features came from porting Go-side
-features that `plat` was missing (issues #103–#109). Sizes are rough PR
+features that `platypus` was missing (issues #103–#109). Sizes are rough PR
 effort: S ≈ one PR, M ≈ two-to-three PRs, L ≈ epic.
 
 Maintenance note: #93 and #96 were partly satisfied by the contextual-Esc and

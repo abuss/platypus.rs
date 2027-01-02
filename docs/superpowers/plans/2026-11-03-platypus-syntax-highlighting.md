@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (edition 2024), ratatui 0.30, ropey 1.6; new deps: `tree-sitter`, `tree-sitter-highlight`, and grammar crates `tree-sitter-rust`, `tree-sitter-toml`, `tree-sitter-md`, `tree-sitter-json`, `tree-sitter-c`, `tree-sitter-bash`.
 
-**Spec:** `docs/superpowers/specs/2026-11-03-plat-syntax-highlighting-design.md` (read it alongside this plan)
+**Spec:** `docs/superpowers/specs/2026-11-03-platypus-syntax-highlighting-design.md` (read it alongside this plan)
 
 ## Global Constraints
 
@@ -60,7 +60,7 @@
 }
 ```
 - [ ] **Step 3:** run `cargo test syntax::` → fail to compile; implement; pass.
-- [ ] **Step 4:** full `cargo test` green; `cargo build --release` once and record binary size (`ls -s target/release/plat`).
+- [ ] **Step 4:** full `cargo test` green; `cargo build --release` once and record binary size (`ls -s target/release/platypus`).
 - [ ] **Step 5:** Commit `syntax: language map, palette table, grammar registry`
 
 ### Task 2: `SyntaxState` — build, apply edits, viewport query

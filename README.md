@@ -1,4 +1,4 @@
-# plat — platypus editor
+# platypus — platypus editor
 
 A terminal text editor where **edit mode is home**: typing always goes into
 the buffer; **Esc** enters a slim action mode for moving, selecting, acting
@@ -9,21 +9,21 @@ on ranges, and searching. Selection-first — no vim grammar, arrow movement.
 > grew feature-by-feature (with per-feature acceptance notes); when they
 > drift, `docs/REFERENCE.md` is the source of truth.
 
-Spec: `docs/superpowers/specs/2026-11-01-plat-phase0-design.md`
-Plan: `docs/superpowers/plans/2026-11-01-plat-phase0.md`
+Spec: `docs/superpowers/specs/2026-11-01-platypus-phase0-design.md`
+Plan: `docs/superpowers/plans/2026-11-01-platypus-phase0.md`
 
 ## Build & run
 
 ```sh
 cargo build --release
-./target/release/plat [files...]
+./target/release/platypus [files...]
 ```
 
-Dev switches: `PLAT_PANIC=1 plat file` panics right after terminal init —
+Dev switches: `PLATYPUS_PANIC=1 platypus file` panics right after terminal init —
 used to verify the panic hook restores the terminal (it prints the panic
 with `isig/icanon/echo` re-enabled; checked under a pty).
-`PLAT_CONFIG=/path/to/config.toml` overrides the default config path
-(`~/.config/platypus/config.toml`); if set and the file is missing, plat
+`PLATYPUS_CONFIG=/path/to/config.toml` overrides the default config path
+(`~/.config/platypus/config.toml`); if set and the file is missing, platypus
 exits 1 with an error (never silently falls back to defaults).
 
 Set `[editor] key_debug = true` in the config to echo each key as a
@@ -62,7 +62,7 @@ verbatim, newlines and tabs intact, as a single undo step.
 > Ruling 2026-11-09 (#9): `Ctrl-.` belongs to **code actions**; buffer bounds
 > moved to `Ctrl-<`/`Ctrl->`. kitty-protocol terminals deliver two spellings of
 > those chords — the raw `</>` codepoints with Ctrl (ESC[60;5u), or the
-> unshifted `,`/`.` base with Ctrl+Shift (ESC[44;6u) — pty-probed; plat binds
+> unshifted `,`/`.` base with Ctrl+Shift (ESC[44;6u) — pty-probed; platypus binds
 > all of them, and plain `Ctrl-,` still means buffer start on kitty. Legacy
 > terminals drop the Shift bit on control bytes: `Ctrl-,`/`Ctrl-.` arrive as
 > the `Ctrl-4`/`Ctrl-6` control bytes (0x1c/0x1e — crossterm reports them that
@@ -77,7 +77,7 @@ verbatim, newlines and tabs intact, as a single undo step.
 > close with `:q` (same path) or the command palette (`Ctrl-T`), or bind your
 > own via `close_buffer`.
 >
-> **Kitty keyboard protocol**: plat now pushes the `DISAMBIGUATE_ESCAPE_CODES`
+> **Kitty keyboard protocol**: platypus now pushes the `DISAMBIGUATE_ESCAPE_CODES`
 > flag on startup (and pops it on exit/suspend) — on supporting terminals
 > (Ghostty, kitty, foot, WezTerm) this splits the legacy control-byte aliases:
 > `Ctrl-,` and `Ctrl-\` stop colliding at 0x1c, and Shift-Ctrl chords
@@ -134,7 +134,7 @@ highlights (it reports the error and keeps the last good ones). `n`/`N` cycle
 through matches.
 
 Press **Tab** to switch to the replacement field, type it, press **Enter**:
-plat walks the matches one at a time, scrolling each into view:
+platypus walks the matches one at a time, scrolling each into view:
 
 | Key | Action |
 |---|---|
@@ -200,7 +200,7 @@ root until the file reloads). The picker remembers its filter text across
 close/reopen; the tree filter starts fresh each open, but the tree itself
 remembers: re-opening (same root) restores your expansions and cursor
 position — re-rooting starts a fresh tree.
-`:cd [dir]` moves plat's working directory; an already-open tree/picker re-roots to the new cwd, and the status-bar git branch refreshes. LSP servers keep the root they were spawned with.
+`:cd [dir]` moves platypus's working directory; an already-open tree/picker re-roots to the new cwd, and the status-bar git branch refreshes. LSP servers keep the root they were spawned with.
 
 The scan skips `.git`, `node_modules`, `target`, `__pycache__` and `.egg-info`,
 plus the rules in a root `.gitignore` (`*.ext`, `dir/`, plain names; no `!`
@@ -208,7 +208,7 @@ negation yet). Unreadable directories are skipped and reported in the status bar
 
 ## Recently opened files (#37)
 
-plat keeps a persistent most-recently-opened list: every file you open —
+platypus keeps a persistent most-recently-opened list: every file you open —
 CLI argument, `:e path`, picker/tree click, goto-new-buffer — and every
 `save_as`/`:w newpath` target is recorded (canonical path, newest first,
 deduped, capped at 25) in `$XDG_DATA_HOME/platypus/recent.json`
@@ -219,7 +219,7 @@ heals itself.
 Open the picker with `:recent` (colon) or palette `recent_files`
 (no default chord): same popup as the command palette — live subsequence
 filter, Up/Down/Enter/Esc, click a row; paths show cwd-relative, a vanished
-path reads `gone`. **Starting `plat` with no file arguments and a non-empty
+path reads `gone`. **Starting `platypus` with no file arguments and a non-empty
 history opens the picker instead of a blank scratch buffer** (Esc falls back
 to the scratch you know).
 
@@ -257,7 +257,7 @@ shows `formatted`. No language server (or one that doesn't format, or a
 `null` answer) → plain save, no noise. If you keep typing while the request
 is in flight, the stale edits are dropped rather than spliced at wrong
 offsets. `:wq` and close-confirm saves stay synchronous: quitting never
-waits on a server. plat ships no formatters — the language server does the
+waits on a server. platypus ships no formatters — the language server does the
 work (rust-analyzer, gopls, pylsp, ...).
 
 Manual trigger, no save: `:format` or palette `format_document` (no default
@@ -265,7 +265,7 @@ chord, CloseBuffer precedent) formats the active buffer WITHOUT touching the
 disk — the edits land as one undo batch and the buffer stays dirty, so you
 decide when the formatted text reaches the file. If the server answers with
 nothing, `:format` says so: `nothing to format (no edits from server)`.
-Python note: plat's default server is `pylsp`, whose built-in formatter needs
+Python note: platypus's default server is `pylsp`, whose built-in formatter needs
 `yapf` + `whatthepatch` importable in pylsp's own Python env — without them
 pylsp still advertises formatting but returns null (that status is the hint).
 
@@ -286,13 +286,13 @@ pylsp still advertises formatting but returns null (that status is the hint).
 for quickfixes and source actions covering the current selection (or the caret
 when there is none), sending the diagnostics the server last published for
 this buffer as context — so "fix this import" style fixes appear where the
-diagnostics are. The server decides the menu; plat only renders titles.
+diagnostics are. The server decides the menu; platypus only renders titles.
 
 - Tab / Shift-Tab (or arrows) move, Enter applies, Esc closes — same keyboard
   contract as the completion dropdown.
 - Applying edits both `changes` and `documentChanges` WorkspaceEdit shapes;
   each affected document gets ONE undo batch (one Ctrl-Z per file). Files not
-  open in plat are read from disk into a new buffer, left dirty, and say so in
+  open in platypus are read from disk into a new buffer, left dirty, and say so in
   the status line — you review, then `:w`. The result names the edit/file counts
   and points at the configured undo key.
 - Command-only actions (`action.command`) and file create/rename/delete ops
@@ -346,7 +346,7 @@ edit it, Enter sends `textDocument/rename`, Esc cancels without a request.
 ## Markdown preview
 
 `:preview` (colon command) or the command palette renders the current
-markdown buffer with plat's built-in renderer (pulldown-cmark, issue #109 —
+markdown buffer with platypus's built-in renderer (pulldown-cmark, issue #109 —
 no external binary needed) into a plain-text buffer: headings, lists,
 emphasis, code, blockquotes, tables — with colors (256-color + bold) carried
 into the buffer as styles. Works on
@@ -368,9 +368,9 @@ a status hint instead.
 
 ## Configuration
 
-plat reads `~/.config/platypus/config.toml` (or `$XDG_CONFIG_HOME/platypus/config.toml`
-if set, or the explicit `PLAT_CONFIG` env var). A missing XDG/default path silently
-uses built-in defaults. `PLAT_CONFIG` set to a missing file exits 1 with an error.
+platypus reads `~/.config/platypus/config.toml` (or `$XDG_CONFIG_HOME/platypus/config.toml`
+if set, or the explicit `PLATYPUS_CONFIG` env var). A missing XDG/default path silently
+uses built-in defaults. `PLATYPUS_CONFIG` set to a missing file exits 1 with an error.
 
 ```toml
 [editor]
@@ -457,7 +457,7 @@ icons = true                 # Nerd Font file-type icons (false for plain fonts)
 
 ## Syntax highlighting
 
-plat uses tree-sitter for syntax highlighting. Nine languages are supported out of the box:
+platypus uses tree-sitter for syntax highlighting. Nine languages are supported out of the box:
 
 | Language | Extensions |
 |----------|------------|
@@ -506,7 +506,7 @@ Colors are fully themeable — see [themes in `docs/REFERENCE.md`](docs/REFERENC
     (window = view ± 2000 lines; parse cost is independent of file size outside the window)
   - Raw library cost (no windowing, full-file parse): **~50 ms** per incremental parse on
     100k-line Rust — `bench_raw_ts_incremental` documents this as the unwindowed baseline.
-- Binary size: **8.8 MB** (gate <50 MB ✅) — `ls -lh target/release/plat`
+- Binary size: **8.8 MB** (gate <50 MB ✅) — `ls -lh target/release/platypus`
 - pty smoke (`/tmp/opencode/syntax_smoke.py`, release build, real keys):
   - `.rs` file opens; status bar shows `EDIT [hello.rs]`; `fn` renders in viewport
   - typed `fn foo() {}\n`; screen updated; no panic output
@@ -719,19 +719,19 @@ clicking it closes that buffer (wired by mouse support, work-order #11).
 - Flow test `config_remap_and_unbind_work_through_real_key_events` confirms end-to-end:
   `C-Space` remapped to `select_line` selects the line; `x` unbound to `none` does nothing (no fallthrough).
 - pty smoke (release build, real keys, `/tmp/opencode/config_smoke.py`):
-  - Config remap (`x` → `begin_select_char`): editor starts with `PLAT_CONFIG`, Esc enters ACTION,
+  - Config remap (`x` → `begin_select_char`): editor starts with `PLATYPUS_CONFIG`, Esc enters ACTION,
     `x` + `d` (delete selection) leaves `ello world` in the buffer — **discriminating assertion**:
     `h` absent and `ello` present proves `begin_select_char` fired (1-char selection deleted);
     the default `x`=`select_line` would delete the whole line (leaving nothing);
     unbound `x`=Nop would leave `hello world` intact. All three cases produce distinct observable text.
-  - Exit-1 check: `PLAT_CONFIG=/nonexistent-dir/x plat` → exit 1,
-    stderr: `plat: config error in /nonexistent-dir/x: No such file or directory (os error 2)`,
+  - Exit-1 check: `PLATYPUS_CONFIG=/nonexistent-dir/x platypus` → exit 1,
+    stderr: `platypus: config error in /nonexistent-dir/x: No such file or directory (os error 2)`,
     no alternate-screen bytes in stdout.
 
 
 ## Themes
 
-plat ships two built-in palettes — `dark` (default) and `light` — and loads
+platypus ships two built-in palettes — `dark` (default) and `light` — and loads
 per-user theme files from the **`themes/`** directory next to your config file
 (e.g. `~/.config/platypus/themes/<name>.toml`).
 
@@ -815,7 +815,7 @@ A theme file that fails to parse → noted, theme falls back to dark base.
 
 - **319 unit + 13 flow + 19 lsp_flow** tests green (`cargo test`); warning-free.
 - `theme_e2e_file_keyword_selection_and_completion_sel` (flow): real config.toml +
-  themes/e2e.toml on disk (`PLAT_CONFIG` isolation, pid-unique dir); asserts
+  themes/e2e.toml on disk (`PLATYPUS_CONFIG` isolation, pid-unique dir); asserts
   keyword fg=Red, selection bg=Rgb(0,255,0), completion_sel bg=Magenta — all GREEN.
 - pty smoke (`/tmp/opencode/theme_smoke.py`, release build, `COLORTERM=truecolor`):
   - `keyword fg #ff0000` → `38;2;255;0;0` **FOUND** in raw pty stream ✓
@@ -827,7 +827,7 @@ A theme file that fails to parse → noted, theme falls back to dark base.
 
 ## Language servers
 
-plat speaks LSP over stdio. One server per (language, project root), spawned
+platypus speaks LSP over stdio. One server per (language, project root), spawned
 lazily; full-text sync, debounced. Phase 1 features: **publishDiagnostics**
 (gutter badges, status count, message-on-cursor, `[`/`]` navigate),
 **textDocument/completion** (explicit menu, Tab/Enter accept; the menu is
@@ -929,9 +929,9 @@ Status bar additions:
   the 2-column gutter reservation is stable (never jumps when scrolling);
   zero diagnostics → gutter byte-identical to pre-LSP.
 
-### PLAT_LSP_MOCK — dev/test mode
+### PLATYPUS_LSP_MOCK — dev/test mode
 
-Set `PLAT_LSP_MOCK=1` and the plat binary becomes a deterministic LSP server
+Set `PLATYPUS_LSP_MOCK=1` and the platypus binary becomes a deterministic LSP server
 (used by integration tests). It answers `initialize`, pushes two diagnostics
 on `didOpen`/`didChange`, returns three completion items, and echoes a
 `textDocument/definition` response pointing to line 0, col 0 of the request doc.
@@ -941,7 +941,7 @@ values are whitespace-split), use a wrapper script:
 
 ```sh
 #!/bin/sh
-PLAT_LSP_MOCK=1 exec /path/to/plat "$@"
+PLATYPUS_LSP_MOCK=1 exec /path/to/platypus "$@"
 ```
 
 Set `[lsp] rust = "/path/to/wrapper.sh"` in the config.
@@ -989,14 +989,14 @@ diagnostics list view, incremental sync (full-text only today), auto-download se
   variance of ±5–10%. The LSP path adds zero sync cost per keystroke
   (sync is debounced, pump is a channel drain: no-op when idle).
 
-- Binary size: **7.9 MB** (gate < 50 MB ✅) — `cargo build --release && ls -lh target/release/plat`
+- Binary size: **7.9 MB** (gate < 50 MB ✅) — `cargo build --release && ls -lh target/release/platypus`
 - Real-server end-to-end (rust-analyzer 1.96.0, tiny crate): status shows `1E` for
   an `mismatched types` error; gutter badge column reserved on all rows with the
   `E` cell on the diagnostic row; detached-file case surfaces the server's own
   `window/showMessage` explanation instead of silence (`window_show_message_becomes_server_message_event`).
 - A single dead server emits exactly ONE `Died` (reader EOF + writer EPIPE are
   two reporters of one death) — `one_dead_server_emits_exactly_one_died`.
-- pty smoke (`/tmp/opencode/lsp_smoke.py`, release build, PLAT_LSP_MOCK wrapper):
+- pty smoke (`/tmp/opencode/lsp_smoke.py`, release build, PLATYPUS_LSP_MOCK wrapper):
   - Status bar shows `1E 1W` after mock publishDiagnostics arrives ✅
   - Cursor on line 0 (error line) → status shows `1:1: mock error` ✅
   - Ctrl-] (raw `\x1d`, goto-def) → mock returns loc 0,0 → cursor at 1:1 ✅
@@ -1050,9 +1050,9 @@ Save As reuses the existing prompt (not a duplicate widget).
 
 ## Mouse
 
-Work-order #11. plat captures the mouse while its TUI is up (SGR reporting:
+Work-order #11. platypus captures the mouse while its TUI is up (SGR reporting:
 clicks, wheel, drags arrive as events). **Plain drag selects text inside
-plat**; **Shift-drag still does the terminal's native selection** (the
+platypus**; **Shift-drag still does the terminal's native selection** (the
 usual convention — reach for it when you want the system clipboard).
 
 Every click is hit-tested through the very same geometry `draw()` paints
@@ -1081,7 +1081,7 @@ single source of truth), so clicks can never disagree with what you see:
   is visually pointing at. A modal prompt owns the screen: while one is
   open, clicks do nothing.
 - Terminal caveat: some emulators (VTE-family: gnome-terminal and friends)
-  swallow Shift+click for their own selection, so plat's Shift+click never
+  swallow Shift+click for their own selection, so platypus's Shift+click never
   arrives there. Drag-select and Shift-drag (native copy) both work there —
   that's the escape hatch the `[ui] mouse = false` switch also covers.
 
@@ -1125,10 +1125,10 @@ mouse = true   # false leaves mouse reporting to the terminal (no clicks, native
 
 ## Embedded terminal pane
 
-**Ctrl-\** toggles a persistent interactive shell in a bottom pane. The shell runs in plat's cwd; `cd`, history, and tab completion survive toggling. Type while the pane is visible to send input to the shell; printable text, arrows, and function keys all route to the shell. Key exceptions (still global even when focused on terminal):
+**Ctrl-\** toggles a persistent interactive shell in a bottom pane. The shell runs in platypus's cwd; `cd`, history, and tab completion survive toggling. Type while the pane is visible to send input to the shell; printable text, arrows, and function keys all route to the shell. Key exceptions (still global even when focused on terminal):
 
 - **Ctrl-\** — toggle pane visibility
-- **Ctrl-Q** — quit plat
+- **Ctrl-Q** — quit platypus
 - **Ctrl-O** — suspend to shell
 - **Alt-Up / Alt-Down** — resize pane height (3 to half-screen)
 - **PgUp / PgDn** — scroll the pane through its scrollback (2000-line
@@ -1150,7 +1150,7 @@ mouse = true   # false leaves mouse reporting to the terminal (no clicks, native
 terminal_height = 10   # default 10 rows; clamps to 3..=(rows-2)/2
 ```
 
-Process and scrollback persist while the pane is hidden; hiding is visibility-only. One terminal pane per plat instance. Status bar shows `shell: <cwd>` when visible or `shell exited` if the shell has terminated. Shell receives SIGINT on Ctrl-C (typed into the pane); plat retains Ctrl-Q (quit) and Ctrl-O (suspend) globally.
+Process and scrollback persist while the pane is hidden; hiding is visibility-only. One terminal pane per platypus instance. Status bar shows `shell: <cwd>` when visible or `shell exited` if the shell has terminated. Shell receives SIGINT on Ctrl-C (typed into the pane); platypus retains Ctrl-Q (quit) and Ctrl-O (suspend) globally.
 
 **Scrollback (shipped):** Scrollback is vt100's **native, cell-accurate ring** (2000 rows; oldest evict as they scroll off the top). **PgUp/PgDn** page the pane through that history (one pane-height per press; vt100 clamps to the available rows); the status bar marks the scrolled state (`shell: … (scrollback +N)`) and the caret hides while scrolled. Any key typed into the shell snaps the view back to live output. History rows keep their true fg/bg colors — the scrolled view is literally `screen.cell()` under a `set_scrollback` offset; hiding/showing the pane preserves the scroll position. Verified end-to-end by `term_scrollback_smoke.py` + `colored_scrollback_smoke.py` (pty) and a screen-reconstruction check (`scr_repro.py`) that diffs the actual pane rows.
 
@@ -1158,10 +1158,10 @@ Process and scrollback persist while the pane is hidden; hiding is visibility-on
 
 - **497 unit + 14 flow + 19 lsp_flow** tests green (`cargo test`); zero warnings.
 - Behaviors:
-  - Terminal spawns in plat's cwd, persistent across hide/show (`toggle_terminal`, `:term`, `Ctrl-\`)
+  - Terminal spawns in platypus's cwd, persistent across hide/show (`toggle_terminal`, `:term`, `Ctrl-\`)
   - Alt-Up/Down resize height (clamped 3..=(rows-2)/2); `[editor] terminal_height` config parses and clamps
   - All keys route to shell except: `Ctrl-\` (toggle), `Ctrl-Q` (quit), `Ctrl-O` (suspend), Alt-Up/Down (resize), PgUp/PgDn (scroll the vt100-native history view)
-  - Ctrl-C in the pane sends SIGINT to the shell, not plat
+  - Ctrl-C in the pane sends SIGINT to the shell, not platypus
   - Legacy terminal (`Ctrl-\ = 0x1c = Ctrl-,`): the toggle wins the byte collision on ALL presses — Ctrl-\ opens the first pane too; legacy `Ctrl-,` as BufferStart is shadowed (kitty terminals unaffected)
   - 2000-line vt100-native scrollback ring (cell-accurate rows with colors, captured as they scroll off the top); evicts oldest on overflow
 
@@ -1177,7 +1177,7 @@ Process and scrollback persist while the pane is hidden; hiding is visibility-on
   - `terminal_pane_exited_after_shell_exit_command` — shell exit lifecycle
   - `native_scrollback_scrolls_cells_view`, `native_scrollback_preserves_colors`, `pane_view_and_status_report_native_offset` — the vt100 native ring IS the scroll view; scrolled-off cells keep their SGR colors
 - Binary size: **9.2 MB** (gate < 50 MB ✅)
-- Pty smoke (`/tmp/opencode/terminal_smoke.py`, release build, 40x100 pty — deliberately not 24x80): 7/7 PASS — Ctrl-\ (0x1c) opens the FIRST pane with no prior :term, `tput cols; tput lines` shows real width 100 + height 10, `echo hello-plat-terminal` visible, second Ctrl-\ hides, clean exit 0, no panic
+- Pty smoke (`/tmp/opencode/terminal_smoke.py`, release build, 40x100 pty — deliberately not 24x80): 7/7 PASS — Ctrl-\ (0x1c) opens the FIRST pane with no prior :term, `tput cols; tput lines` shows real width 100 + height 10, `echo hello-platypus-terminal` visible, second Ctrl-\ hides, clean exit 0, no panic
 
 ## Acceptance (global search)
 
@@ -1203,7 +1203,7 @@ Process and scrollback persist while the pane is hidden; hiding is visibility-on
 Ad-hoc feature (user asked "how to create a new file?") — three pieces, all
 shipped:
 
-- `plat <path>` on a missing file opens an empty buffer with that path set,
+- `platypus <path>` on a missing file opens an empty buffer with that path set,
   clean (Helix behaviour). The first save creates it on disk; parent
   directories are auto-created if missing (`fs::create_dir_all` pre-write).
 - `new_buffer` command: **C-n** (or palette `new_buffer`) adds a fresh
@@ -1211,23 +1211,23 @@ shipped:
   `save_as` (palette) to name it. Mode stays Edit; active buffer becomes the
   new one.
 - **Typed char, Backspace, Delete, Indent, paste all REPLACE an active
-  selection** — not just insert/delete at cursor. Same semantics plat gained
+  selection** — not just insert/delete at cursor. Same semantics platypus gained
   for the mouse: a selection now means something (was inert before). Undo is
   one step (selection range + text as one edit via `Document::edit`).
 
-Tests: 4 new + 414 unit + flow suite ✓. Pty smoke: launch `plat missing.rs`,
+Tests: 4 new + 414 unit + flow suite ✓. Pty smoke: launch `platypus missing.rs`,
 type content, C-s save prompt, enter a nested path `src/new/deep/file.rs`
 → creates parents, writes file.
 
 ## CLI directory argument
 
-Path arguments to `plat` follow these rules:
+Path arguments to `platypus` follow these rules:
 
-- **Directory:** opens the directory tree browser (Ctrl-B) rooted there. `plat src` opens the tree at `src/`; `plat .` opens at the current directory. Only the first directory is used as the tree root; additional paths are treated as files.
-- **File (exists or missing):** opens it as a buffer. `plat file.rs` opens the file; `plat missing.rs` opens an empty named buffer (ready to save).
-- **Mixed args:** `plat src/file.rs src/` opens the file as a buffer and roots the tree at `src/`.
+- **Directory:** opens the directory tree browser (Ctrl-B) rooted there. `platypus src` opens the tree at `src/`; `platypus .` opens at the current directory. Only the first directory is used as the tree root; additional paths are treated as files.
+- **File (exists or missing):** opens it as a buffer. `platypus file.rs` opens the file; `platypus missing.rs` opens an empty named buffer (ready to save).
+- **Mixed args:** `platypus src/file.rs src/` opens the file as a buffer and roots the tree at `src/`.
 
-Combined with the sidebar's re-rooting (`Alt-Enter` on a dir, or `Enter` on `..`), navigation flows like `plat .` → browse → re-root → browse without re-launching.
+Combined with the sidebar's re-rooting (`Alt-Enter` on a dir, or `Enter` on `..`), navigation flows like `platypus .` → browse → re-root → browse without re-launching.
 
 ## Acceptance (CLI directory)
 

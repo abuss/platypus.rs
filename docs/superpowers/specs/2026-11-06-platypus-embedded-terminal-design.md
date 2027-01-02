@@ -6,7 +6,7 @@ Resolves the "Built-in Terminal" contradiction (PLAN.md line 40): terminal stays
 
 ## Goals
 
-1. **Persistent shell session** — spawn `/bin/sh` (or `$SHELL`), cwd = plat's cwd, keep it running across toggle-hide
+1. **Persistent shell session** — spawn `/bin/sh` (or `$SHELL`), cwd = platypus's cwd, keep it running across toggle-hide
 2. **Resizable pane** — bottom, above status bar; default 10 rows, clamp to `3..=(rows-2)/2`
 3. **Scrollback** — 2000-line capacity, PgUp/PgDn navigate; printable input snaps to live/bottom
 4. **VT100 rendering** — output streams through `vt100` parser; small `Emulator` trait allows future libghostty-vt swap
@@ -27,9 +27,9 @@ Resolves the "Built-in Terminal" contradiction (PLAN.md line 40): terminal stays
 
 - **Pipe-through:** selection → stdin → replace stdout (spec line 66, deferred)
 - **Scroll resize sync:** smooth resize when scrollback shrinks
-- **Multiple shells:** one pane per plat instance only
+- **Multiple shells:** one pane per platypus instance only
 - **Themes:** pane uses terminal's native colors only (no SGR override)
-- **Copy/paste menu:** integration with plat's clipboard
+- **Copy/paste menu:** integration with platypus's clipboard
 
 ## Architecture
 
@@ -93,8 +93,8 @@ Resolves the "Built-in Terminal" contradiction (PLAN.md line 40): terminal stays
 - **All printable chars, arrows, etc.** → encode and send to PTY
 - **Exceptions (still global):**
   - `Ctrl-\` — toggle pane visibility
-  - `Ctrl-Q` — quit plat (even in terminal)
-  - `Ctrl-O` — suspend plat (even in terminal)
+  - `Ctrl-Q` — quit platypus (even in terminal)
+  - `Ctrl-O` — suspend platypus (even in terminal)
   - `Alt-Up` / `Alt-Down` — resize pane (not sent to shell)
   - `PgUp` / `PgDn` — scroll scrollback (not sent to shell)
 - **Paste** — if terminal is open and visible, paste → PTY; otherwise → active buffer
@@ -107,7 +107,7 @@ Resolves the "Built-in Terminal" contradiction (PLAN.md line 40): terminal stays
 
 ## Acceptance Criteria
 
-1. ✅ Shell spawns in plat's cwd; `pwd` in terminal shows plat's cwd
+1. ✅ Shell spawns in platypus's cwd; `pwd` in terminal shows platypus's cwd
 2. ✅ `Ctrl-\` toggles pane visibility; process stays alive
 3. ✅ `Alt-Up` / `Alt-Down` resize pane; status bar relayout happens; clamped to `3..=(rows-2)/2`
 4. ✅ Scrollback captures 2000 lines; `PgUp/PgDn` navigate; typing snaps to live
@@ -142,13 +142,13 @@ Resolves the "Built-in Terminal" contradiction (PLAN.md line 40): terminal stays
 ### Flow tests (tests/flow.rs)
 
 - `flow_terminal_pane_toggles_visible` — `Ctrl-\` twice, assert visible state
-- `flow_terminal_spawns_in_plat_cwd` — open terminal, `pwd` via PTY, verify
+- `flow_terminal_spawns_in_platypus_cwd` — open terminal, `pwd` via PTY, verify
 - `flow_terminal_resize_clamps` — Alt-Up many times, verify height stays in range
 
 ### Pty smoke (once shipped)
 
 - `flow_terminal_pane_echoes_user_input` — type `echo hello`, see output
-- Verify shell exits cleanly when plat quits
+- Verify shell exits cleanly when platypus quits
 
 ## Deferred
 

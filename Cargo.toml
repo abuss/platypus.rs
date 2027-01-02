@@ -1,5 +1,5 @@
 [package]
-name = "plat"
+name = "platypus"
 version = "0.3.8" # must match the release tag; enforced by .github/workflows/release.yml
 edition = "2024"
 

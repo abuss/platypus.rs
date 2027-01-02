@@ -2,9 +2,9 @@
 
 ## Problem
 
-plat's actions are discoverable only through the README keymap table or
+platypus's actions are discoverable only through the README keymap table or
 `key_debug`. Helix's screenshot menu (which-key popup) inspired this, but
-plat has no leader-key namespace — the fitting equivalent is a searchable
+platypus has no leader-key namespace — the fitting equivalent is a searchable
 **command palette**: one overlay that lists the user-facing commands, their
 descriptions, and their current key bindings, and runs the picked command
 exactly as if its key had been pressed.
@@ -80,7 +80,7 @@ are deliberately absent):
 | command_mode | CommandPrefix | colon commands (:q :w :wq :w …) |
 | quit | Quit | save prompt if needed, then exit |
 
-(`suspend` excluded from the list — leaving plat is via `C-o` or `quit`;
+(`suspend` excluded from the list — leaving platypus is via `C-o` or `quit`;
 a palette that hides too much vs the README table would be worse.)
 
 `SaveAsPrompt`: new `Command` variant that opens the existing
@@ -147,5 +147,5 @@ shows no hint. All curated palette commands are payload-free variants, so
 ## Out of scope (deliberate)
 
 - History of palette picks, fuzzy score pinning, mouse clicks on rows
-  (→ mouse #11), which-key prefix popups (no leader key in plat),
+  (→ mouse #11), which-key prefix popups (no leader key in platypus),
   searchable settings, icons/emoji in rows, aliasing (`:w`-style abbrevs).

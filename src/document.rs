@@ -805,7 +805,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plat-t1-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-t1-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir.join(name)
     }
@@ -1334,7 +1334,7 @@ mod tests {
     fn breadcrumb_path_tail_and_symbol() {
         use crate::syntax::SyntaxState;
         let src = "fn alpha() {\n    let a = 1;\n}\n\nfn beta() {\n    let b = 2;\n}\n";
-        let dir = std::env::temp_dir().join(format!("plat-bc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-bc-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let p = dir.join("sub/x.rs");
         std::fs::write(&p, src).unwrap();

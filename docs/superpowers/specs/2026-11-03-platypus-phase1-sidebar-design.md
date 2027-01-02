@@ -1,4 +1,4 @@
-# plat Phase 1 — File Sidebar Design
+# platypus Phase 1 — File Sidebar Design
 
 Date: 2026-11-03  
 Status: approved by user  
@@ -6,7 +6,7 @@ Parent doc: PLAN.md (Phase 1 section)
 
 ## Purpose
 
-Add a resizable left sidebar with two file-navigation modes to plat:
+Add a resizable left sidebar with two file-navigation modes to platypus:
 - **Tree Browser** (`Ctrl-B`): Hierarchical file tree, navigate with arrows, expand/collapse directories
 - **Fuzzy Picker** (`Ctrl-P`): Live-filtering search by filename and full path
 

@@ -986,7 +986,7 @@ mod tests {
             24,
             80,
             std::env::temp_dir(),
-            "plat-no-such-program-xyz",
+            "platypus-no-such-program-xyz",
             &[],
         );
         assert!(r.is_err(), "missing program must error, not fake-spawn");

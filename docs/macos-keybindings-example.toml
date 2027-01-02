@@ -1,4 +1,4 @@
-# plat macOS-native keybindings example
+# platypus macOS-native keybindings example
 # Copy this to ~/.config/platypus/config.toml and customize as needed.
 # Format: [C-] = Ctrl, [A-] = Alt/Option, [S-] = Shift
 # Example: "Cmd-S" = "save" works as "C-S" with Cmd-key awareness

@@ -1,19 +1,19 @@
-# plat — TOML Config + Remappable Keymaps Design
+# platypus — TOML Config + Remappable Keymaps Design
 
 Date: 2026-11-03
 Status: draft for user review
-Parent doc: PLAN.md — Work order #3 (retires the `PLAT_*` env switches; folds in
+Parent doc: PLAN.md — Work order #3 (retires the `PLATYPUS_*` env switches; folds in
 the Phase 1 sidebar follow-ups from the review ledger)
 
 ## Purpose
 
 One config file covers all customization (success criterion: ~50 TOML lines
-cover everything a user changes), and **any plat command can be rebound to
-another key**. The `PLAT_LINENO` / `PLAT_KEYDEBUG` env switches are deleted in
+cover everything a user changes), and **any platypus command can be rebound to
+another key**. The `PLATYPUS_LINENO` / `PLATYPUS_KEYDEBUG` env switches are deleted in
 favor of config options.
 
 Agreed decisions (user): options **and** key remaps in one task; single user
-file at `$XDG_CONFIG_HOME/platypus/config.toml` with a `PLAT_CONFIG` override;
+file at `$XDG_CONFIG_HOME/platypus/config.toml` with a `PLATYPUS_CONFIG` override;
 `toml` + `serde` crates; **approach A** — the Rust tables in `keymap.rs` stay
 the source of truth for defaults, config is a sparse overlay consulted before
 them.
@@ -35,14 +35,14 @@ them.
 ## Config file
 
 Path: `$XDG_CONFIG_HOME/platypus/config.toml`, falling back to
-`~/.config/platypus/config.toml`. `PLAT_CONFIG=<path>` overrides it (and is
+`~/.config/platypus/config.toml`. `PLATYPUS_CONFIG=<path>` overrides it (and is
 what tests use). A missing file means defaults, silently.
 
 ```toml
 [editor]
-line_numbers = true       # gutter on/off (replaces PLAT_LINENO)
+line_numbers = true       # gutter on/off (replaces PLATYPUS_LINENO)
 indent_width = 2          # Tab/Indent width; clamp 0..=8
-key_debug = false         # raw KeyEvent echo in status (replaces PLAT_KEYDEBUG)
+key_debug = false         # raw KeyEvent echo in status (replaces PLATYPUS_KEYDEBUG)
 
 [sidebar]
 width = 32                # seeds the session-persistent width; clamp 10..=50
@@ -59,7 +59,7 @@ Every section uses `#[serde(deny_unknown_fields)]`: `line_number = 1` is a
 startup error naming the field, plus a did-you-mean against that section's
 fields (~10-line helper, no new deps).
 
-`PLAT_PANIC` stays: it is a test hook for the panic-restore check, not user
+`PLATYPUS_PANIC` stays: it is a test hook for the panic-restore check, not user
 config.
 
 ---
@@ -80,7 +80,7 @@ impl Config {
     pub fn defaults() -> Config;                    // no file read; tests use this
     pub fn from_str(toml: &str) -> Result<Config, ConfigError>; // exposed for tests
 }
-pub fn path() -> PathBuf;                           // PLAT_CONFIG or XDG fallback
+pub fn path() -> PathBuf;                           // PLATYPUS_CONFIG or XDG fallback
 pub fn load() -> Result<Config, ConfigError>;       // missing file -> defaults
 ```
 
@@ -164,7 +164,7 @@ pub fn lookup_with(keys: &KeyMap, mode: Mode, pending: Option<Pending>,
 through `lookup_with(&app.config.keys, …)` for the main layer only.
 
 Within the main layer, unbinding `Esc` (`enter_action_mode`) is allowed —
-Ctrl chords keep plat usable, and README says so in one line.
+Ctrl chords keep platypus usable, and README says so in one line.
 
 ---
 
@@ -192,7 +192,7 @@ Ctrl chords keep plat usable, and README says so in one line.
    matches, same as today).
 8. `[editor] indent_width` is what `Indent` inserts (hardcoded 2 today);
    `[editor] line_numbers` seeds the gutter; `[editor] key_debug` replaces the
-   `PLAT_KEYDEBUG` env var, which is deleted along with `PLAT_LINENO`.
+   `PLATYPUS_KEYDEBUG` env var, which is deleted along with `PLATYPUS_LINENO`.
 
 ---
 
@@ -201,7 +201,7 @@ Ctrl chords keep plat usable, and README says so in one line.
 - Config failures happen **before the terminal is initialized**: bad TOML,
   unknown field, wrong type, bad key spec, duplicate spec, unknown command
   name → one stderr line
-  (`plat: config error in <path>: line 7: unknown field 'line_number'`) + exit 1.
+  (`platypus: config error in <path>: line 7: unknown field 'line_number'`) + exit 1.
 - Missing file → defaults silently. Existing-but-unreadable file → same
   startup failure (a half-read config is worse than none).
 - Range nonsense clamps silently: `width` 10–50, `indent_width` 0–8. Type
@@ -215,7 +215,7 @@ Repo conventions: unit tests per module, decode-layer integration in
 `tests/flow.rs`, a release pty smoke recorded in README.
 
 - `config.rs`: the example file above parses end to end; `from_str`; missing
-  file → defaults; `PLAT_CONFIG` wins over XDG; unknown field names the field
+  file → defaults; `PLATYPUS_CONFIG` wins over XDG; unknown field names the field
   and suggests the right one; wrong type reports the line; bad spec;
   both-spellings duplicate (`"N"` + `"S-n"`); unknown command name; width and
   indent clamps; ignore list merges with defaults.
@@ -233,7 +233,7 @@ Repo conventions: unit tests per module, decode-layer integration in
 - `render.rs`: `apply_resize` with the sidebar open clamps to width-minus-sidebar.
 - `tests/flow.rs`: TOML text → `Config::from_str` → `lookup_with` →
   `handle_command` with real `KeyEvent`s, including an unbind.
-- pty smoke (release, `PLAT_CONFIG` temp file): action-mode `x` remapped to
+- pty smoke (release, `PLATYPUS_CONFIG` temp file): action-mode `x` remapped to
   `begin_select_char`, verified on a real terminal — plain letters encode
   identically everywhere, so the smoke avoids terminal-dependent chords.
 
@@ -255,5 +255,5 @@ per key event (negligible). No new render paths.
 - The example config above loads and every field visibly takes effect.
 - A rebound chord and an unbind behave identically through the decoder tests
   and the pty smoke.
-- `PLAT_LINENO`, `PLAT_KEYDEBUG` gone from code and README; `PLAT_PANIC` documented as a test hook.
+- `PLATYPUS_LINENO`, `PLATYPUS_KEYDEBUG` gone from code and README; `PLATYPUS_PANIC` documented as a test hook.
 - All 8 folded follow-ups covered by tests.

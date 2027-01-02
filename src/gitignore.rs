@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn from_file_parses_lines_ignoring_comments() {
         // temp file with "# comment\n*.log\n\n" -> one rule "*.log"
-        let dir = std::env::temp_dir().join(format!("plat-gitignore-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-gitignore-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(".gitignore");
         std::fs::write(&path, "# comment\n*.log\n\n").unwrap();

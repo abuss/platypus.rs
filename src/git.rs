@@ -76,7 +76,7 @@ pub fn spawn_diff(path: &Path) -> Receiver<Vec<GitMark>> {
     let (tx, rx) = channel();
     let p = path.to_path_buf();
     std::thread::spawn(move || {
-        // `plat sub/file.txt` keeps a relative doc path: git resolves args
+        // `platypus sub/file.txt` keeps a relative doc path: git resolves args
         // against the child cwd, so absolute-ize first (canonicalize also
         // fixes parent-of-bare-name). unwrap_or keeps odd paths best-effort.
         let p = p.canonicalize().unwrap_or(p);
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn real_git_diff_end_to_end() {
         use std::process::Command;
-        let dir = std::env::temp_dir().join(format!("plat_git_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus_git_{}", std::process::id()));
         let f = dir.join("f.txt");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&f, "keep\nchange me\ngone\nkeep2\n").unwrap();

@@ -301,7 +301,7 @@ impl LspHub {
     }
 
     /// The server's declared textDocumentSync mode for (lang, root) (#79):
-    /// Some(2)=incremental, Some(1)=full, None=undeclared (plat sends full text).
+    /// Some(2)=incremental, Some(1)=full, None=undeclared (platypus sends full text).
     pub fn sync_kind(&self, lang: &str, root: &Path) -> Option<u8> {
         let key = ServerKey {
             lang: leak_lang(lang),
@@ -828,7 +828,7 @@ mod tests {
     /// Spawn a fake server whose initialize result carries the given
     /// capabilities fragment; wait for Ready; return (hub, root).
     fn fake_caps_server(lang: &'static str, caps: &str) -> (LspHub, PathBuf) {
-        let root = std::env::temp_dir().join(format!("plat_caps_{}_{lang}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("platypus_caps_{}_{lang}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut hub = LspHub::default();
         let body = format!(
@@ -894,8 +894,8 @@ mod tests {
     fn binary_on_path_checks_path_lookup_and_absolute_paths() {
         assert!(binary_on_path("sh"), "sh is on PATH wherever the suite runs");
         assert!(binary_on_path("/bin/sh"));
-        assert!(!binary_on_path("plat-definitely-not-installed-xyz"));
-        assert!(!binary_on_path("/nonexistent/plat-lsp-fake"));
+        assert!(!binary_on_path("platypus-definitely-not-installed-xyz"));
+        assert!(!binary_on_path("/nonexistent/platypus-lsp-fake"));
     }
 
     #[test]
@@ -1009,7 +1009,7 @@ mod tests {
 
     #[test]
     fn project_root_finds_git_ancestor() {
-        let tmp = std::env::temp_dir().join(format!("plat_pr_{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("platypus_pr_{}", std::process::id()));
         let git_dir = tmp.join("repo");
         let nested = git_dir.join("src").join("module");
         std::fs::create_dir_all(&nested).unwrap();
@@ -1023,7 +1023,7 @@ mod tests {
 
     #[test]
     fn project_root_no_git_uses_parent() {
-        let tmp = std::env::temp_dir().join(format!("plat_pr_ng_{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("platypus_pr_ng_{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let file = tmp.join("foo.rs");
         std::fs::write(&file, "").unwrap();

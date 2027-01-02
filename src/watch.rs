@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn detects_mtime_change_exactly_once() {
-        let dir = std::env::temp_dir().join(format!("plat-w10-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-w10-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let p = dir.join("w.txt");
         fs::write(&p, "a").unwrap();
@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn two_docs_same_path_flag_once() {
-        let dir = std::env::temp_dir().join(format!("plat-w10d-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-w10d-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let p = dir.join("dual.txt");
         fs::write(&p, "a").unwrap();

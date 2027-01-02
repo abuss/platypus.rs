@@ -287,7 +287,7 @@ mod tests {
     /// Unique scratch dir under the temp dir (no tempfile crate: no new deps).
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "plat-tree-{}-{}-{}",
+            "platypus-tree-{}-{}-{}",
             name,
             std::process::id(),
             std::time::SystemTime::now()

@@ -628,13 +628,13 @@ pub const PALETTE_ITEMS: &[PaletteItem] = &[
     PaletteItem {
         cmd: Command::CheckUpdates,
         name: "check_for_updates",
-        desc: "check GitHub for a newer plat release",
+        desc: "check GitHub for a newer platypus release",
         default_hint: None,
     },
     PaletteItem {
-        cmd: Command::UpdatePlat,
-        name: "update_plat",
-        desc: "download, verify and install the latest plat release",
+        cmd: Command::UpdatePlatypus,
+        name: "update_platypus",
+        desc: "download, verify and install the latest platypus release",
         default_hint: None,
     },
     PaletteItem {
@@ -931,10 +931,10 @@ pub enum Command {
     MoveLineUp,
     /// Move current line/selection down one line (Alt-Down)
     MoveLineDown,
-    /// Query GitHub releases once for a newer plat (issue #107)
+    /// Query GitHub releases once for a newer platypus (issue #107)
     CheckUpdates,
     /// Download, checksum-verify and install the latest release (#107)
-    UpdatePlat,
+    UpdatePlatypus,
 }
 
 /// Overlay lookup: pending capture FIRST, then user keymap, then builtin lookup.
@@ -1035,11 +1035,11 @@ pub fn legacy_alias_note(key: &KeyEvent) -> Option<&'static str> {
     }
     let Char(c) = key.code else { return None };
     match c {
-        // 0x1e: plat reads BufferEnd; kitty users meant Ctrl-. (CodeAction).
+        // 0x1e: platypus reads BufferEnd; kitty users meant Ctrl-. (CodeAction).
         '6' => Some(
             "legacy terminal: Ctrl-. arrives as BufferEnd \u{2014} use :codeaction (or the palette) for code actions",
         ),
-        // 0x1c: plat reads the terminal toggle; kitty users meant Ctrl-\ or Ctrl-,.
+        // 0x1c: platypus reads the terminal toggle; kitty users meant Ctrl-\ or Ctrl-,.
         '4' => Some(
             "legacy terminal: Ctrl-\\ / Ctrl-, byte toggles the terminal pane",
         ),
@@ -1439,7 +1439,7 @@ fn format_document_name_maps() {
     // self-update commands (#107): palette-listed and colon-reachable
     for (name, cmd) in [
         ("check_for_updates", Command::CheckUpdates),
-        ("update_plat", Command::UpdatePlat),
+        ("update_platypus", Command::UpdatePlatypus),
     ] {
         assert_eq!(command_by_name(name), Some(cmd), "{name} colon command");
         assert!(
@@ -1646,7 +1646,7 @@ pub fn command_by_name(name: &str) -> Option<Command> {
         "move_line_down" => Some(Command::MoveLineDown),
         "recent_files" => Some(Command::RecentFiles),
         "check_for_updates" => Some(Command::CheckUpdates),
-        "update_plat" => Some(Command::UpdatePlat),
+        "update_platypus" => Some(Command::UpdatePlatypus),
         "code_action" => Some(Command::CodeAction),
         "hover" => Some(Command::Hover),
         "rename" => Some(Command::RenamePrompt),

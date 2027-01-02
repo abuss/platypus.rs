@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (stable), ratatui, crossterm, ropey. No new external dependencies in Phase 1 (gitignore parsing is manual glob matching).
 
-**Spec:** `docs/superpowers/specs/2026-11-03-plat-phase1-sidebar-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-03-platypus-phase1-sidebar-design.md`
 
 ## Global Constraints
 
@@ -842,7 +842,7 @@ fn app_close_sidebar() {
 
 #[test]
 fn app_sidebar_select_opens_file() {
-    let tmpdir = std::env::temp_dir().join(format!("plat-sidebar-test-{}", std::process::id()));
+    let tmpdir = std::env::temp_dir().join(format!("platypus-sidebar-test-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmpdir);
     let file_path = tmpdir.join("test.rs");
     std::fs::write(&file_path, "test").unwrap();
@@ -1506,12 +1506,12 @@ Expected: All pass
 ```bash
 cargo build --release
 # Create a medium tree
-mkdir -p /tmp/plat-test/src/subdir
-for i in {1..20}; do echo "// file $i" > /tmp/plat-test/src/file$i.rs; done
-for i in {1..10}; do echo "// subfile $i" > /tmp/plat-test/src/subdir/file$i.rs; done
+mkdir -p /tmp/platypus-test/src/subdir
+for i in {1..20}; do echo "// file $i" > /tmp/platypus-test/src/file$i.rs; done
+for i in {1..10}; do echo "// subfile $i" > /tmp/platypus-test/src/subdir/file$i.rs; done
 
 # Run and open sidebar
-time ./target/release/plat /tmp/plat-test/src/file1.rs
+time ./target/release/platypus /tmp/platypus-test/src/file1.rs
 # Press Ctrl-B, verify tree opens within 100ms
 # Press arrows, verify instant response
 # Type in Ctrl-P picker, verify instant filtering
@@ -1721,7 +1721,7 @@ Expected: Only "ponytail: max depth 20" (deferred optimization) or existing Phas
 ```bash
 cargo build --release
 seq 1 100000 | sed 's/^/line /' > /tmp/big.txt
-time ./target/release/plat /tmp/big.txt
+time ./target/release/platypus /tmp/big.txt
 # Should still open + scroll in <1s (no sidebar overhead when closed)
 ```
 

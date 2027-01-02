@@ -1,11 +1,11 @@
-// plat flow test — the plan's spec test stood in for event injection at the
+// platypus flow test — the plan's spec test stood in for event injection at the
 // DECODE layer: real KeyEvents through keymap::lookup + App::handle_command
 // (crossterm has no stdin-injection API; the real-terminal path is covered by
 // the manual pty smoke recorded in README).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
-use plat::app::{App, Mode};
-use plat::keymap;
+use platypus::app::{App, Mode};
+use platypus::keymap;
 use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use std::path::PathBuf;
@@ -47,7 +47,7 @@ fn type_text(app: &mut App, s: &str) {
 
 fn buffer_of(app: &App, w: u16, h: u16) -> ratatui::buffer::Buffer {
     let mut term = ratatui::Terminal::new(TestBackend::new(w, h)).unwrap();
-    term.draw(|f| plat::render::draw(f, app)).unwrap();
+    term.draw(|f| platypus::render::draw(f, app)).unwrap();
     term.backend().buffer().clone()
 }
 
@@ -72,7 +72,7 @@ fn start_typing_and_escape() {
 
 #[test]
 fn full_edit_flow_saves_expected_bytes() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("flow.txt");
     std::fs::write(&path, "hello world").unwrap();
@@ -230,7 +230,7 @@ fn alt_arrows_resize_and_the_width_persists() {
 
 #[test]
 fn a_closed_mode_switch_does_not_leak_state_and_globals_still_work() {
-    let dir = std::env::temp_dir().join(format!("plat-sb-save-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-sb-save-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("keep.txt");
     std::fs::write(&path, "").unwrap();
@@ -244,7 +244,7 @@ fn a_closed_mode_switch_does_not_leak_state_and_globals_still_work() {
     let sidebar = app.sidebar.as_ref().unwrap();
     assert_eq!(
         sidebar.mode,
-        plat::sidebar::SidebarMode::FuzzyPicker,
+        platypus::sidebar::SidebarMode::FuzzyPicker,
         "mode switched"
     );
     assert_eq!(
@@ -257,7 +257,7 @@ fn a_closed_mode_switch_does_not_leak_state_and_globals_still_work() {
     assert!(!app.doc().dirty);
     assert_eq!(
         app.sidebar.as_ref().unwrap().mode,
-        plat::sidebar::SidebarMode::FuzzyPicker,
+        platypus::sidebar::SidebarMode::FuzzyPicker,
         "save did not close the sidebar"
     );
     std::fs::remove_dir_all(&dir).ok();
@@ -266,7 +266,7 @@ fn a_closed_mode_switch_does_not_leak_state_and_globals_still_work() {
 #[test]
 fn config_remap_and_unbind_work_through_real_key_events() {
     let cfg =
-        plat::config::from_str("[keys]\n\"C-Space\" = \"select_line\"\n\"x\" = \"none\"").unwrap();
+        platypus::config::from_str("[keys]\n\"C-Space\" = \"select_line\"\n\"x\" = \"none\"").unwrap();
     let mut app = App::new_with_config(vec![], cfg);
     type_text(&mut app, "hello");
     press(&mut app, KeyCode::Esc, KeyModifiers::NONE); // ACTION
@@ -280,7 +280,7 @@ fn config_remap_and_unbind_work_through_real_key_events() {
 
 #[test]
 fn regex_replace_walkthrough_end_to_end() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-repl-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-repl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("repl.txt");
     std::fs::write(&path, "due 2026-11-03 and 2026-11-04\n").unwrap();
@@ -325,7 +325,7 @@ fn regex_replace_walkthrough_end_to_end() {
 
 #[test]
 fn syntax_survives_edit_undo_and_reload() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-syntax-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-syntax-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("test.rs");
     std::fs::write(&path, "fn a(){}\n").unwrap();
@@ -400,7 +400,7 @@ fn syntax_survives_edit_undo_and_reload() {
 
 #[test]
 fn status_bar_shows_branch_and_live_position() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-branch-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-branch-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let ok = std::process::Command::new("git")
         .args(["init", "-q"])
@@ -438,8 +438,8 @@ fn status_bar_shows_branch_and_live_position() {
 
 #[test]
 fn theme_e2e_file_keyword_selection_and_completion_sel() {
-    // Real-file e2e: write config + theme file, set PLAT_CONFIG, load, assert palette renders.
-    // Panic-safe: EnvGuard restores PLAT_CONFIG and removes the tmp dir on drop.
+    // Real-file e2e: write config + theme file, set PLATYPUS_CONFIG, load, assert palette renders.
+    // Panic-safe: EnvGuard restores PLATYPUS_CONFIG and removes the tmp dir on drop.
     struct EnvGuard {
         key: &'static str,
         prior: Option<String>,
@@ -458,7 +458,7 @@ fn theme_e2e_file_keyword_selection_and_completion_sel() {
     }
 
     let pid = std::process::id();
-    let dir = std::env::temp_dir().join(format!("plat-theme-e2e-{pid}"));
+    let dir = std::env::temp_dir().join(format!("platypus-theme-e2e-{pid}"));
     let themes_dir = dir.join("themes");
     std::fs::create_dir_all(&themes_dir).unwrap();
     let config_path = dir.join("config.toml");
@@ -470,17 +470,17 @@ fn theme_e2e_file_keyword_selection_and_completion_sel() {
     std::fs::write(&theme_toml_path, theme_text).unwrap();
 
     // Capture prior value, set, arm the guard.
-    let prior = std::env::var("PLAT_CONFIG").ok();
+    let prior = std::env::var("PLATYPUS_CONFIG").ok();
     unsafe {
-        std::env::set_var("PLAT_CONFIG", &config_path);
+        std::env::set_var("PLATYPUS_CONFIG", &config_path);
     }
     let _guard = EnvGuard {
-        key: "PLAT_CONFIG",
+        key: "PLATYPUS_CONFIG",
         prior,
         dir: dir.clone(),
     };
 
-    let cfg = plat::config::load().expect("e2e config load");
+    let cfg = platypus::config::load().expect("e2e config load");
     let rs_path = dir.join("test.rs");
     std::fs::write(&rs_path, "fn main() {}\n").unwrap();
 
@@ -499,7 +499,7 @@ fn theme_e2e_file_keyword_selection_and_completion_sel() {
 
     // 2. selection bg on col 2 (space inside "fn " span, clear of keyword fg) → Rgb(0,255,0)
     //    anchor=0 head=3 selects "fn " — col 2 is the space: only selection bg applies there.
-    app.doc_mut().selections = vec![plat::document::Selection { anchor: 0, head: 3 }];
+    app.doc_mut().selections = vec![platypus::document::Selection { anchor: 0, head: 3 }];
     let buf = buffer_of(&app, 80, 24);
     let sel_bg = buf[(2u16, 0u16)].bg;
     assert_eq!(
@@ -522,12 +522,12 @@ fn theme_e2e_file_keyword_selection_and_completion_sel() {
         "theme e2e: menu_bg bg must be #123456, got {:?}",
         app.palette.menu_bg.bg
     );
-    // _guard drops here: restores PLAT_CONFIG and removes tmp dir even if asserts panicked
+    // _guard drops here: restores PLATYPUS_CONFIG and removes tmp dir even if asserts panicked
 }
 
 #[test]
 fn alt_letter_cycle_buffers_and_status_follows() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-cycle-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-cycle-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let ok = std::process::Command::new("git")
         .args(["init", "-q"])
@@ -574,17 +574,17 @@ fn alt_letter_cycle_buffers_and_status_follows() {
 
 #[test]
 fn flow_command_palette_opens_filters_runs_save() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-palette-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-palette-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("flow_pal.rs");
     std::fs::write(&path, "fn main() {}\n").unwrap();
-    let mut app = App::new_with_config(vec![path.clone()], plat::config::Config::defaults());
+    let mut app = App::new_with_config(vec![path.clone()], platypus::config::Config::defaults());
     // dirty the buffer through a real edit command
-    app.handle_command(plat::keymap::Command::EnterEditMode);
-    app.handle_command(plat::keymap::Command::InsertChar('x'));
+    app.handle_command(platypus::keymap::Command::EnterEditMode);
+    app.handle_command(platypus::keymap::Command::InsertChar('x'));
     assert!(app.doc().dirty);
     // open palette, filter to save, Enter → dispatches Save
-    app.handle_command(plat::keymap::Command::CommandPalette);
+    app.handle_command(platypus::keymap::Command::CommandPalette);
     assert!(app.palette_menu.is_some());
     for c in "save".chars() {
         app.handle_palette_key(&key(KeyCode::Char(c), KeyModifiers::NONE));

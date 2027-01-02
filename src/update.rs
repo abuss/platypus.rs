@@ -1,8 +1,8 @@
 //! Self-update / update check (issue #107), ported from the Go port's
 //! internal/update. Zero HTTP dependencies: plain `curl -fsSL` subprocesses,
 //! exactly like the external-formatter plumbing. The release workflow
-//! publishes bare binaries (plat-linux-x86_64, plat-macos-aarch64,
-//! plat-macos-x86_64) plus a SHA256SUMS file of bare basenames, so there is
+//! publishes bare binaries (platypus-linux-x86_64, platypus-macos-aarch64,
+//! platypus-macos-x86_64) plus a SHA256SUMS file of bare basenames, so there is
 //! no archive extraction step — download, verify sha256, replace.
 
 use sha2::Digest as _;
@@ -14,9 +14,9 @@ pub(crate) const LATEST_URL: &str =
 /// nothing (Windows, risc-v, ...). Matches .github/workflows/release.yml.
 pub fn asset_name() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("linux", "x86_64") => Some("plat-linux-x86_64"),
-        ("macos", "x86_64") => Some("plat-macos-x86_64"),
-        ("macos", "aarch64") => Some("plat-macos-aarch64"),
+        ("linux", "x86_64") => Some("platypus-linux-x86_64"),
+        ("macos", "x86_64") => Some("platypus-macos-x86_64"),
+        ("macos", "aarch64") => Some("platypus-macos-aarch64"),
         _ => None,
     }
 }
@@ -125,7 +125,7 @@ pub fn latest_release() -> Result<Latest, String> {
 /// the running executable: back it up as <name>.bak, stage the new binary
 /// beside it, chmod, rename into place.
 pub fn install(latest: &Latest) -> Result<(), String> {
-    let name = asset_name().ok_or("plat publishes no build for this platform")?;
+    let name = asset_name().ok_or("platypus publishes no build for this platform")?;
     let asset_url = latest
         .asset_url
         .as_deref()
@@ -156,7 +156,7 @@ pub fn install(latest: &Latest) -> Result<(), String> {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default()
     ));
-    let staged = dir.join(format!(".plat-update-{}", std::process::id()));
+    let staged = dir.join(format!(".platypus-update-{}", std::process::id()));
     std::fs::rename(&target, &bak).map_err(|e| format!("backup to {}: {e}", bak.display()))?;
     std::fs::write(&staged, &bytes).map_err(|e| {
         let _ = std::fs::rename(&bak, &target); // undo the backup move
@@ -203,16 +203,16 @@ mod tests {
 
     #[test]
     fn checksum_of_matches_basename_only() {
-        let sums = b"aaa  plat-linux-x86_64\nbbb  plat-macos-aarch64\nccc  plat-macos-x86_64\n";
+        let sums = b"aaa  platypus-linux-x86_64\nbbb  platypus-macos-aarch64\nccc  platypus-macos-x86_64\n";
         assert_eq!(
-            checksum_of(sums, "plat-linux-x86_64").as_deref(),
+            checksum_of(sums, "platypus-linux-x86_64").as_deref(),
             Some("aaa")
         );
         assert_eq!(
-            checksum_of(sums, "plat-macos-x86_64").as_deref(),
+            checksum_of(sums, "platypus-macos-x86_64").as_deref(),
             Some("ccc")
         );
-        assert_eq!(checksum_of(sums, "plat-windows"), None);
+        assert_eq!(checksum_of(sums, "platypus-windows"), None);
         assert_eq!(checksum_of(sums, "SHA256SUMS"), None, "never lists itself");
         assert_eq!(checksum_of(b"malformed line\n", "x"), None);
     }
@@ -220,17 +220,17 @@ mod tests {
     #[test]
     fn parse_latest_picks_asset_and_sums() {
         let json = br#"{"tag_name":"v9.9.9","assets":[
-            {"name":"plat-linux-x86_64","browser_download_url":"https://x/plat-linux-x86_64"},
-            {"name":"plat-macos-aarch64","browser_download_url":"https://x/m"},
+            {"name":"platypus-linux-x86_64","browser_download_url":"https://x/platypus-linux-x86_64"},
+            {"name":"platypus-macos-aarch64","browser_download_url":"https://x/m"},
             {"name":"SHA256SUMS","browser_download_url":"https://x/sums"}]}"#;
         let rel = parse_latest(json).unwrap();
         assert_eq!(rel.version, "v9.9.9");
         let me = asset_name().expect("CI platforms have an asset name");
         assert!(rel.sums_url.as_deref() == Some("https://x/sums"));
-        if me == "plat-linux-x86_64" {
+        if me == "platypus-linux-x86_64" {
             assert_eq!(
                 rel.asset_url.as_deref(),
-                Some("https://x/plat-linux-x86_64")
+                Some("https://x/platypus-linux-x86_64")
             );
         }
     }
