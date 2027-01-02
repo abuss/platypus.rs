@@ -4,9 +4,9 @@
 
 **Goal:** Opt-in `format_on_save`: pressing save (`C-s` / `:w`) saves the file, asks the language server to format it, applies the returned TextEdits as one undo batch, and rewrites the file.
 
-**Architecture:** Reuses the existing async LSP pattern (`pending_completion` / `pending_goto`): save stays synchronous — the file is written first, then a `textDocument/formatting` request fires. A new `format_pump()` inside `App::lsp_pump()` consumes the response, converts utf16 ranges to char offsets, and applies edits through a new `Document::apply_text_edits` (same descending-offset batch pattern as `replace_all_from`). If the server is missing, disabled, or answers `null`/error, the save is simply a normal save. No formatters ship inside plat — the language server does the work.
+**Architecture:** Reuses the existing async LSP pattern (`pending_completion` / `pending_goto`): save stays synchronous — the file is written first, then a `textDocument/formatting` request fires. A new `format_pump()` inside `App::lsp_pump()` consumes the response, converts utf16 ranges to char offsets, and applies edits through a new `Document::apply_text_edits` (same descending-offset batch pattern as `replace_all_from`). If the server is missing, disabled, or answers `null`/error, the save is simply a normal save. No formatters ship inside platypus — the language server does the work.
 
-**Tech Stack:** Rust, ropey, serde_json, lsp-types (already in tree). Mock LSP server at `src/lsp/mock.rs` (`PLAT_LSP_MOCK=1 plat`).
+**Tech Stack:** Rust, ropey, serde_json, lsp-types (already in tree). Mock LSP server at `src/lsp/mock.rs` (`PLATYPUS_LSP_MOCK=1 platypus`).
 
 **Spec:** issue #10 (LSP phase 2 slice: format-on-save only; rename/hover/etc. stay open).
 
@@ -149,11 +149,11 @@ fn test_formatting_request() {
 **Interfaces:**
 - Consumes: everything above.
 
-- [ ] **Step 1:** Smoke (model on `/tmp/opencode/preview_smoke.py`): tmpdir with `config.toml` (`[editor] format_on_save = true`, `[lsp] rust = ["sh","-c","PLAT_LSP_MOCK=1 <bin>"]`) and `x.rs` containing `fn main() {}`. Pty-launch `plat --config config.toml x.rs` (Esc and any colon keystrokes sent as SEPARATE pty writes — ESC+`:` decodes as Alt-`:`, known PTY fact). Checks: (1) startup renders, (2) send `C-s`, poll until `x.rs` on disk starts with `// fmt` (timeout 5 s), (3) status bar shows `formatted`, (4) file on disk is not double-formatted after a second `C-s` (exactly one `// fmt` line — server re-format returns insert-at-0 again, so instead assert disk content is stable across two saves 1 s apart if (2) flake; keep it simple: one save, one check). Run `python3 /tmp/opencode/format_save_smoke.py` ×3 → all pass.
+- [ ] **Step 1:** Smoke (model on `/tmp/opencode/preview_smoke.py`): tmpdir with `config.toml` (`[editor] format_on_save = true`, `[lsp] rust = ["sh","-c","PLATYPUS_LSP_MOCK=1 <bin>"]`) and `x.rs` containing `fn main() {}`. Pty-launch `platypus --config config.toml x.rs` (Esc and any colon keystrokes sent as SEPARATE pty writes — ESC+`:` decodes as Alt-`:`, known PTY fact). Checks: (1) startup renders, (2) send `C-s`, poll until `x.rs` on disk starts with `// fmt` (timeout 5 s), (3) status bar shows `formatted`, (4) file on disk is not double-formatted after a second `C-s` (exactly one `// fmt` line — server re-format returns insert-at-0 again, so instead assert disk content is stable across two saves 1 s apart if (2) flake; keep it simple: one save, one check). Run `python3 /tmp/opencode/format_save_smoke.py` ×3 → all pass.
 - [ ] **Step 2:** README: add `format_on_save` to the config section (default off; needs a language server; one undo reverts formatting) + acceptance bullets. PLAN.md: mark #10 format-on-save slice shipped.
-- [ ] **Step 3:** Full gate: `cargo build --release 2>&1 | grep -c warning` → 0; `cargo test 2>&1 | tail` green; `ls -la target/release/plat` < 50 MB.
+- [ ] **Step 3:** Full gate: `cargo build --release 2>&1 | grep -c warning` → 0; `cargo test 2>&1 | tail` green; `ls -la target/release/platypus` < 50 MB.
 - [ ] **Step 4:** Commit `docs: format-on-save`; push branch, `gh pr create` against main.
 
 ## Install (after merge, per repo convention)
 
-`cp target/release/plat ~/.local/bin/plat.new && mv -f ~/.local/bin/plat.new ~/.local/bin/plat` — user must fully restart plat.
+`cp target/release/platypus ~/.local/bin/platypus.new && mv -f ~/.local/bin/platypus.new ~/.local/bin/platypus` — user must fully restart platypus.

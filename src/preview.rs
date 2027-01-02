@@ -1,5 +1,5 @@
 //! Markdown preview (issue #2, native renderer per #109): pulldown-cmark
-//! parses, plat draws styled lines straight into FrameSpans. No external
+//! parses, platypus draws styled lines straight into FrameSpans. No external
 //! binary, no ANSI round-trip.
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};

@@ -1,3 +1,3 @@
 fn main() {
-    plat::run();
+    platypus::run();
 }

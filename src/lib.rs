@@ -72,7 +72,7 @@ fn kitty_keyboard(on: bool) {
 }
 
 pub fn run() {
-    if std::env::var("PLAT_LSP_MOCK").is_ok() {
+    if std::env::var("PLATYPUS_LSP_MOCK").is_ok() {
         lsp::mock::serve();
         std::process::exit(0);
     }
@@ -120,8 +120,8 @@ pub fn run() {
     if mouse_on {
         mouse_capture(true); // clicks/wheel arrive as Event::Mouse (#11)
     }
-    if std::env::var("PLAT_PANIC").is_ok() {
-        panic!("PLAT_PANIC=1 dev switch: injected panic to verify terminal restore (see README)");
+    if std::env::var("PLATYPUS_PANIC").is_ok() {
+        panic!("PLATYPUS_PANIC=1 dev switch: injected panic to verify terminal restore (see README)");
     }
     let mut last_shape = None;
     let mut last_poll = std::time::Instant::now();
@@ -224,7 +224,7 @@ pub fn run() {
                         }
                         app::KeyOwner::GitOverlay => {
                             // The lazygit overlay owns the keyboard: encode and
-                            // forward, no plat-side scrolling or snap-to-live.
+                            // forward, no platypus-side scrolling or snap-to-live.
                             if let Some(git) = &mut app.git_pane {
                                 if !git.exited {
                                     let encoded = encode_key(key, git.keypad_mode());
@@ -250,7 +250,7 @@ pub fn run() {
                         }
                     }
                     // Explain legacy control-byte spellings once per session (#97),
-                    // only when plat itself consumed the key; key_debug already
+                    // only when platypus itself consumed the key; key_debug already
                     // shows the same fact inline.
                     if !app.key_debug
                         && matches!(owner, app::KeyOwner::Normal | app::KeyOwner::LegacyToggle)

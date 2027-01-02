@@ -1,8 +1,8 @@
-# plat Themes (#6) — design
+# platypus Themes (#6) — design
 
 ## Objective
 
-Make every color plat paints configurable: the tree-sitter syntax palette
+Make every color platypus paints configurable: the tree-sitter syntax palette
 (the seam `style_for_scope` was built for) and all editor chrome. Themes are
 external files (`~/.config/platypus/themes/<name>.toml`) selected by name,
 individually overridable from config.toml. Two built-ins: `dark` (today's
@@ -130,7 +130,7 @@ Wiring (every existing choke point, no new plumbing paths):
 | `find_match` | UNDERLINED modifier |
 | `diag_error/warn/info/hint` | Red / Yellow / DarkGray / DarkGray |
 
-No `current_line` role: plat has no current-line highlight; inventing one is
+No `current_line` role: platypus has no current-line highlight; inventing one is
 out of scope. The tab row is themed (active vs inactive is a real concept and
 `status_bar` set the precedent for styling plain text); prompts and the file
 tree stay unthemed — plain default styling, nothing to swap.

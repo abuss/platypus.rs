@@ -1,17 +1,17 @@
-/// Integration tests for LspHub + PLAT_LSP_MOCK dev server (Task 3).
-/// Mock is spawned via: ["sh", "-c", "PLAT_LSP_MOCK=1 <bin>"]
+/// Integration tests for LspHub + PLATYPUS_LSP_MOCK dev server (Task 3).
+/// Mock is spawned via: ["sh", "-c", "PLATYPUS_LSP_MOCK=1 <bin>"]
 /// Hub never sets env vars — the sh -c form embeds it.
-use plat::lsp::{LspEvent, LspHub};
+use platypus::lsp::{LspEvent, LspHub};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-const PLAT_BIN: &str = env!("CARGO_BIN_EXE_plat");
+const PLATYPUS_BIN: &str = env!("CARGO_BIN_EXE_platypus");
 
 fn mock_cmd() -> Vec<String> {
     vec![
         "sh".to_string(),
         "-c".to_string(),
-        format!("PLAT_LSP_MOCK=1 {}", PLAT_BIN),
+        format!("PLATYPUS_LSP_MOCK=1 {}", PLATYPUS_BIN),
     ]
 }
 
@@ -374,8 +374,8 @@ fn test_shutdown_then_request_none() {
 
 // ── Task 4 integration tests ──────────────────────────────────────────────────
 
-use plat::app::App;
-use plat::config::{Config, LspServerCfg};
+use platypus::app::App;
+use platypus::config::{Config, LspServerCfg};
 
 fn mock_config() -> Config {
     let mut cfg = Config::defaults();
@@ -629,7 +629,7 @@ fn test_path_with_space_encoding() {
 //   - ] navigation lands on the right diag lines
 #[test]
 fn test_diag_ux_end_to_end() {
-    use plat::render::draw;
+    use platypus::render::draw;
     use ratatui::backend::TestBackend;
 
     let root = temp_root();
@@ -688,7 +688,7 @@ fn test_diag_ux_end_to_end() {
     );
 
     // ] navigation: from line 0, ] → line 1 (warning)
-    app.handle_command(plat::keymap::Command::NextDiagnostic);
+    app.handle_command(platypus::keymap::Command::NextDiagnostic);
     let cur_line = app.docs[0].rope.char_to_line(app.docs[0].cursor);
     assert_eq!(
         cur_line, 1,
@@ -696,7 +696,7 @@ fn test_diag_ux_end_to_end() {
     );
 
     // ] again wraps to line 0
-    app.handle_command(plat::keymap::Command::NextDiagnostic);
+    app.handle_command(platypus::keymap::Command::NextDiagnostic);
     let cur_line = app.docs[0].rope.char_to_line(app.docs[0].cursor);
     assert_eq!(cur_line, 0, "] from last diag wraps to line 0");
 
@@ -706,7 +706,7 @@ fn test_diag_ux_end_to_end() {
 // ── Task 6: Completion flow tests ─────────────────────────────────────────────
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
-use plat::keymap::Command;
+use platypus::keymap::Command;
 
 fn press(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
     KeyEvent {
@@ -1475,7 +1475,7 @@ fn test_rename_cancel_sends_nothing() {
     app.lsp.shutdown_all();
 }
 
-// #79: the mock declares incremental sync; plat's delta must round-trip.
+// #79: the mock declares incremental sync; platypus's delta must round-trip.
 #[test]
 fn test_incremental_sync_declared_and_delta_round_trips() {
     let root = temp_root();
@@ -1510,7 +1510,7 @@ fn test_incremental_sync_declared_and_delta_round_trips() {
             }
         }),
     );
-    // one-char ranged delta, the shape plat sends for Incremental servers
+    // one-char ranged delta, the shape platypus sends for Incremental servers
     hub.notify(
         "rust",
         &root,

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust, ratatui 0.26.3, crossterm (existing). No new dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-11-04-plat-command-palette-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-04-platypus-command-palette-design.md`
 
 ## Global Constraints
 
@@ -211,7 +211,7 @@ fn palette_opens_and_filters() {
 
 #[test]
 fn palette_enter_runs_then_closes() {
-    let p = std::env::temp_dir().join(format!("plat-pal-save-{}.rs", std::process::id()));
+    let p = std::env::temp_dir().join(format!("platypus-pal-save-{}.rs", std::process::id()));
     std::fs::write(&p, "x\n").unwrap();
     let mut app = App::new(vec![p.clone()]);
     app.doc_mut().edit(0, "z", 0); // make dirty
@@ -470,7 +470,7 @@ fn palette_sel_role() {
     assert_eq!(Palette::dark().palette_sel.bg, Some(Color::Blue), "dark: bg Blue");
     assert_eq!(Palette::light().palette_sel.bg, Some(Color::Gray), "light mirrors completion_sel: bg Gray");
     let cfg = crate::config::from_str("[theme.ui]\npalette_sel = { bg = \"#ff0000\" }\n").unwrap();
-    let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-plat-themes"));
+    let (p, notes) = resolve_in(&cfg, std::path::Path::new("/nonexistent-platypus-themes"));
     assert_eq!(p.palette_sel.bg, Some(Color::Rgb(255,0,0)));
     assert!(notes.is_empty(), "palette_sel must be a known role, got {notes:?}");
 }
@@ -571,16 +571,16 @@ Add to `tests/flow.rs`, mirroring the in-process flow helpers (TestBackend + a d
 ```rust
 #[test]
 fn flow_command_palette_opens_filters_runs_save() {
-    let dir = std::env::temp_dir().join(format!("plat-flow-palette-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("platypus-flow-palette-{}", std::process::id()));
     let path = dir.join("flow_pal.rs");
     std::fs::write(&path, "fn main() {}\n").unwrap();
-    let mut app = App::new_with_config(vec![path.clone()], plat::config::Config::defaults());
+    let mut app = App::new_with_config(vec![path.clone()], platypus::config::Config::defaults());
     // dirty the buffer through a real edit command
-    app.handle_command(plat::keymap::Command::EnterEditMode);
-    app.handle_command(plat::keymap::Command::InsertChar('x'));
+    app.handle_command(platypus::keymap::Command::EnterEditMode);
+    app.handle_command(platypus::keymap::Command::InsertChar('x'));
     assert!(app.doc().dirty);
     // open palette, filter to save, Enter → dispatches Save
-    app.handle_command(plat::keymap::Command::CommandPalette);
+    app.handle_command(platypus::keymap::Command::CommandPalette);
     assert!(app.palette_menu.is_some());
     for c in "save".chars() { app.handle_palette_key(&key(KeyCode::Char(c), KeyModifiers::NONE)); }
     app.handle_palette_key(&key(KeyCode::Enter, KeyModifiers::NONE));

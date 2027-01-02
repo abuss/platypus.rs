@@ -21,16 +21,16 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact_name: plat
-            asset_name: plat-linux-x86_64
+            artifact_name: platypus
+            asset_name: platypus-linux-x86_64
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact_name: plat
-            asset_name: plat-macos-x86_64
+            artifact_name: platypus
+            asset_name: platypus-macos-x86_64
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact_name: plat
-            asset_name: plat-macos-aarch64
+            artifact_name: platypus
+            asset_name: platypus-macos-aarch64
 
     steps:
       - uses: actions/checkout@v4
@@ -130,9 +130,9 @@ jobs:
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: |
-            artifacts/plat-linux-x86_64/plat-linux-x86_64
-            artifacts/plat-macos-x86_64/plat-macos-x86_64
-            artifacts/plat-macos-aarch64/plat-macos-aarch64
+            artifacts/platypus-linux-x86_64/platypus-linux-x86_64
+            artifacts/platypus-macos-x86_64/platypus-macos-x86_64
+            artifacts/platypus-macos-aarch64/platypus-macos-aarch64
             artifacts/SHA256SUMS
           draft: false
           prerelease: false

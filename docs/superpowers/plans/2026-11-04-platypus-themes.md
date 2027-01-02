@@ -1,21 +1,21 @@
-# plat Themes (#6) Implementation Plan
+# platypus Themes (#6) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make all plat colors configurable via named theme roles: built-in `dark`/`light`, external theme files, and `[theme]` config overrides.
+**Goal:** Make all platypus colors configurable via named theme roles: built-in `dark`/`light`, external theme files, and `[theme]` config overrides.
 
 **Architecture:** One new module `src/theme.rs` owns the color grammar, style-spec merge semantics, resolved `Palette` struct, and layered `resolve()`. `SyntaxState` gains a palette at build time; `render.rs` swaps five inline color sites plus new status-row/tab-row styling for palette field reads. Palette resolves once at `App::new_with_config` — caches can never go stale.
 
 **Tech Stack:** Rust, ratatui `Style`/`Color`, serde + toml (already deps — no new ones).
 
-**Spec:** `docs/superpowers/specs/2026-11-04-plat-themes-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-04-platypus-themes-design.md`
 
 ## Global Constraints
 
 - Colors parse from: names (`red`..`bright-white`, `gray`→LightGray, `dark-gray`→DarkGray, `white`/`bright-white`→White), `reset`, `#rrggbb`, integer 0..=255 → Ansi256.
 - Built-in `dark` palette MUST equal today's colors verbatim (upgrade is visually a no-op; pinned by test).
 - Layer precedence: dark base → built-in named delta (`light` only) → theme file → `[theme.ui]`/`[theme.syntax]`.
-- Theme file dir: `themes/` sibling of the config file, i.e. `config_path().parent()` (refines spec's fixed path; keeps PLAT_CONFIG/XDG overrides working and testability).
+- Theme file dir: `themes/` sibling of the config file, i.e. `config_path().parent()` (refines spec's fixed path; keeps PLATYPUS_CONFIG/XDG overrides working and testability).
 - Config-TOML type errors stay fatal (existing `deny_unknown_fields` semantics); *value-level* theme problems (unknown name, bad theme-file TOML, bad color string, unknown `[ui]` key) are status notes, never fatal.
 - No new dependencies. No live theme switching. Suite stays warning-free; final counts recorded in README + PLAN.
 
@@ -133,10 +133,10 @@
 - Create (throwaway harness, not committed): `/tmp/opencode/theme_smoke.py`
 
 - [ ] **Step 1: Failing flow test** in `tests/flow.rs`: write a real theme file at `XDG-configured tmp/themes/e2e.toml` (`[syntax] keyword = "red"`, `[ui] selection = "#00ff00"`), config with `theme = "e2e"` + `[theme.ui] completion_sel = "magenta"`, render a buffer with `fn` + a selection + open completion → assert keyword span cell fg Red, selection cell bg Rgb(0,255,0), menu-selected bg Magenta. Run → FAIL (until Task 4 already passes it — if green immediately, that's the acceptance pin: still commit the test).
-- [ ] **Step 2: pty smoke** (release build): `python3 /tmp/opencode/theme_smoke.py` — run `./target/release/plat` with XDG tmp + theme file; assert SGR codes for one ui color (`48;2;0;255;0`) and syntax Red fg in raw stream. Record the transcript excerpt in README's acceptance list.
+- [ ] **Step 2: pty smoke** (release build): `python3 /tmp/opencode/theme_smoke.py` — run `./target/release/platypus` with XDG tmp + theme file; assert SGR codes for one ui color (`48;2;0;255;0`) and syntax Red fg in raw stream. Record the transcript excerpt in README's acceptance list.
 - [ ] **Step 3:** README "Theme" section + acceptance bullets; `PLAN.md` #6 marked shipped with counts; run full suite + existing benches once to confirm perf baseline untouched (startup-only cost, no keystroke path changes) — record counts.
 - [ ] **Step 4: Commit** `git commit -am "docs+e2e: themes shipped — flow test, pty smoke, README/PLAN"`
 
 ---
 
-Self-review note (kept inline for executors): spec's themes-dir wording (`~/.config/platypus/themes`) is implemented as *sibling of the resolved config file* so PLAT_CONFIG/XDG test isolation works; under default config these are the same directory.
+Self-review note (kept inline for executors): spec's themes-dir wording (`~/.config/platypus/themes`) is implemented as *sibling of the resolved config file* so PLATYPUS_CONFIG/XDG test isolation works; under default config these are the same directory.

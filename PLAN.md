@@ -1,4 +1,4 @@
-# Platypus (`plat`) — Plan
+# Platypus (`platypus`) — Plan
 
 A terminal text editor where **edit mode is home**: typing always goes straight
 into the buffer. **Esc** enters a slim *action mode* — an optional shortcut for
@@ -42,13 +42,13 @@ The mode model is the product. Everything else is a menu picked from later.
 Resolves the contradiction in `ideas.md`, which listed both "Terminal Panel" as
 a feature and "Built-in Terminal — out of scope" as a non-feature. Bottom pane
 running a **persistent interactive shell** (`$SHELL` else `/bin/sh`, cwd =
-plat's), not a throwaway popup: cd, history, tab completion and scrollback
+platypus's), not a throwaway popup: cd, history, tab completion and scrollback
 survive toggling the pane. Suspend (`Ctrl-O`) stays the path for full-screen
 TUIs that want the real terminal (lazygit, git commit $EDITOR).
 
 - **Pane**: bottom, above the status bar; editor gets the rows above. Default
   height 10, clamp `3 ..= (rows-2)/2`, Alt-Up/Down resize. `Ctrl-\` toggles
-  *visibility* (process + scroll position survive hiding); one pane per plat
+  *visibility* (process + scroll position survive hiding); one pane per platypus
   instance; status bar gains `shell: <dir>` / `shell exited`.
 - **Keys**: while visible the pane owns everything except `Ctrl-\` (toggle),
   `Ctrl-Q` (quit), `Ctrl-O` (suspend), Alt-Up/Down (resize) and PgUp/PgDn
@@ -78,7 +78,7 @@ TUIs that want the real terminal (lazygit, git commit $EDITOR).
 - ✅ File sidebar: tree browser (Ctrl-B) + fuzzy picker (Ctrl-P), resizable
   10–50 cols, gitignore-lite *(pulled forward from Phase 2; spec, plan and
   123 tests under `docs/superpowers/`)*
-- ✅ Line-number gutter (`PLAT_LINENO`)
+- ✅ Line-number gutter (`PLATYPUS_LINENO`)
 
 ### Work order — set 2026-11-03
 
@@ -86,7 +86,7 @@ TUIs that want the real terminal (lazygit, git commit $EDITOR).
    every keystroke, Tab ⇄ replacement field, `y`/`n`/`a`/`e`/Esc walkthrough,
    batched undo for `a`; 144 tests; pty smoke + 100k-line perf gate — see
    README acceptance)*
-2. ✅ **TOML config + remappable keymaps** (retires the `PLAT_*` env switches;
+2. ✅ **TOML config + remappable keymaps** (retires the `PLATYPUS_*` env switches;
    folds in the sidebar follow-ups: re-scan after external file changes, `←`
    jumps to parent dir, width + ignore patterns from config, `apply_resize()`
    scroll clamp with sidebar open, browsable symlinked dirs, real fuzzy
@@ -141,7 +141,7 @@ Helix-screenshot batch (set 2026-11-04, user-requested after themes; small wins 
 16. ✅ **Markdown preview** *(shipped 2026-11-06, GitHub issue #2: `:preview`/palette renders .md or scratch buffers through `glow -s dark -p --width` into a styled buffer — glow's SGR converted to FrameSpan style ranges (colors survive; stale spans dropped when the preview is edited); preview_source tag makes re-preview replace in place, previewing a preview refused, path None so it never overwrites the source; glow-missing → status error; 519 unit + 14 flow + 19 lsp_flow; pty smoke stable ×3 incl. color check; see README "Acceptance (markdown preview)")*
 17. ✅ **Format-on-save** *(shipped 2026-11-08, GitHub issue #10 slice: `[editor] format_on_save = true` (default off) — C-s/:w saves first (never blocks on a server), then fires `textDocument/formatting`; response applied via new `Document::apply_text_edits` as ONE undo batch (descending offsets, replace_all_from pattern), file rewritten, status `formatted`; utf16→char conversion + clamping like diagnostics, CRLF newText normalized, stale edit_gen (user typed meanwhile) drops edits; missing/disabled server or null response → plain save; `:wq`/close-saves stay synchronous; initialize now declares `textDocument.formatting`, mock serves it; see README "Acceptance (format on save)")*
 18. ✅ **Manual format** *(shipped 2026-11-09: `:format` colon + palette `format_document` (no default chord, CloseBuffer precedent) — formats the active buffer WITHOUT saving: request core extracted as `request_format(idx, resave)`, manual path uses resave=false so edits land buffer-only (disk never written, buffer stays dirty, one undo reverts), save path byte-identical; no-path/no-lang → "no language server for this file", disabled/missing server → "no language server for {lang}"; pending_format gained the resave flag; format_pump honors it; 543 unit + 14 flow + 20 lsp_flow; pty smoke 7/7 stable ×3 incl. disk-untouched + dirty-exit-confirm checks)*
-19. ✅ **Completion live filtering** *(shipped 2026-11-10, from "review the completion functionality" — plumbing was healthy: root cause was plat ignoring the LSP client-filtering contract (gopls/rust-analyzer deliberately return whole-scope client-filterable lists) plus any keystroke closing the menu with no re-request. `completion_pump` retains items whose label subsequence-matches the identifier word before the caret (reuses `picker::subsequence_score`); no word at caret → server order kept; typing/Backspace with the menu open inserts the key AND re-requests completion so the reopened menu carries fresh items AND fresh `textEdit` ranges (re-filtering an old response would splice at pre-typing offsets — stale-range trap); nothing matches → no menu. Server note: ruff's server advertises NO completion provider (returns null) — python users need pylsp for completion (pairs with `[formatting]` below, #20); `initialize` left alone (rust-analyzer answers completion without declared caps — headless probe). Mock flow test re-anchored `alp`→`a`; 582 unit + 14 flow + 25 lsp_flow; real pylsp+gopls pty smoke ALL PASS ×3; see README completion paragraph)*
+19. ✅ **Completion live filtering** *(shipped 2026-11-10, from "review the completion functionality" — plumbing was healthy: root cause was platypus ignoring the LSP client-filtering contract (gopls/rust-analyzer deliberately return whole-scope client-filterable lists) plus any keystroke closing the menu with no re-request. `completion_pump` retains items whose label subsequence-matches the identifier word before the caret (reuses `picker::subsequence_score`); no word at caret → server order kept; typing/Backspace with the menu open inserts the key AND re-requests completion so the reopened menu carries fresh items AND fresh `textEdit` ranges (re-filtering an old response would splice at pre-typing offsets — stale-range trap); nothing matches → no menu. Server note: ruff's server advertises NO completion provider (returns null) — python users need pylsp for completion (pairs with `[formatting]` below, #20); `initialize` left alone (rust-analyzer answers completion without declared caps — headless probe). Mock flow test re-anchored `alp`→`a`; 582 unit + 14 flow + 25 lsp_flow; real pylsp+gopls pty smoke ALL PASS ×3; see README completion paragraph)*
 20. ✅ **External formatters (`[formatting]` table)** *(shipped 2026-11-10: split LSP intelligence from formatting — `[formatting]` per-language CLI formatter commands with the same string/array/false semantics as `[lsp]` (value parsing shared via extracted `lsp_value_command`); NO built-in defaults, absent key → `textDocument/formatting` on the LSP server unchanged. `format_document`/`maybe_format_after_save` consult `formatter_for(lang)` first: whole buffer piped stdin→stdout on a worker thread (+ stdin-feeder thread: UI never blocks, no pipe deadlock on big buffers), stdout replaces the buffer as ONE undo step (`Document::edit`), stale `edit_gen` while the formatter runs drops the result, exit≠0 → `formatter failed: <stderr>` status buffer intact, CRLF output normalized to the LF rope; `false` → manual hint / on-save silent skip. Pairing example: `python = "pylsp"` + `python = "ruff format -"`; 587 unit + 14 flow + 25 lsp_flow; real-ruff pty smoke ALL PASS ×3 (palette format buffer-only + disk untouched, format_on_save disk rewrite, broken-formatter hint); see README "Config `[formatting]` table")*
 21. ✅ **Recently opened files** *(shipped 2026-11-10, GitHub issue #37, PR #38: persistent MRU — every path entering a buffer (argv, `:e`, picker/tree/goto opens, `save_as`/`:w newpath`) recorded canonical/newest-first/deduped/cap-25 in `$XDG_DATA_HOME/platypus/recent.json` (tiny write-through JSON; load drops vanished paths — self-heal — and survives corrupt JSON); `:recent` colon + palette `recent_files` open the picker. `PaletteMenu` rows generalized from `&'static PaletteItem` to owned `PaletteRow {name, desc, cmd?, path?, hint}` + `PaletteKind` tag → ONE popup/renderer/key-handler for command palette and recents, Enter dispatches path→`open_path` else cmd→`handle_command`. No-argv boot with non-empty history lands in the picker instead of blank scratch (called from `run()`, keeping `App::new` test-hermetic; `new_with_recent` injects the state file). Display: cwd-relative, tail-preserving ellipsis (smoke caught head-cut hiding basenames), `gone` desc for vanished files, filter scores full paths. 594 unit + 14 flow + 25 lsp_flow; isolated-XDG pty smoke ALL PASS ×3 ×11; see README "Recently opened files (#37)")*
 22. ✅ **Dropdown background rectangle** *(shipped 2026-11-10, GitHub issue #40, PR #41: completion/code-action dropdowns blended into the editor background (paint path set `Style::default()` on unselected rows + padding). New UI theme role `menu_bg` fills every row cell of BOTH menus (shared paint path): text cells and the blank remainder up to the menu width read as one uniform rectangle; selected rows keep `completion_sel` on top. Built-ins dark DarkGray / light light-gray; cascades through `[theme.ui]` and theme files like every role (UI_ROLES + both match arms). Fill-only, no box border (deliberate; palette-style borders can layer later). render units assert rows+padding bg and region bounds, theme unit + extended `theme_e2e` flow prove cascade; pty smoke with real pylsp + Ctrl-. Ruff actions: literal `48;2;18;52;86` SGR absent at boot, present once menus open — ALL PASS ×3; 595 unit + 14 flow + 25 lsp_flow; see README theme role list)*
@@ -169,5 +169,5 @@ personal editor; revisit only when config + keymaps measurably fall short)
 - TOML config ~50 lines covers all customization
 
 ## Open items
-- Name: **`plat`** (was `ptp`, which collides with an existing terminal
+- Name: **`platypus`** (was `ptp`, which collides with an existing terminal
   planner on PATH)

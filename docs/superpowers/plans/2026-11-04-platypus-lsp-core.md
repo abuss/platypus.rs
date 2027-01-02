@@ -4,11 +4,11 @@
 
 **Goal:** diagnostics + completion + goto-definition over real LSP servers — hand-rolled JSON-RPC/stdio core + `lsp-types`, reader thread per server, nothing ever blocks typing.
 
-**Architecture:** `src/lsp/` owns everything LSP: a stdio framer, a `LspHub` in `App` holding one server per (language, project-root) with a reader thread pushing `LspEvent`s into an `mpsc` the run loop drains each poll, and full-text debounced document sync. UX layers (diagnostics gutter badges, completion menu, jump stack) live in render/app like every other feature. Tests use `PLAT_LSP_MOCK=1`: the plat binary itself becomes a deterministic stdio language server.
+**Architecture:** `src/lsp/` owns everything LSP: a stdio framer, a `LspHub` in `App` holding one server per (language, project-root) with a reader thread pushing `LspEvent`s into an `mpsc` the run loop drains each poll, and full-text debounced document sync. UX layers (diagnostics gutter badges, completion menu, jump stack) live in render/app like every other feature. Tests use `PLATYPUS_LSP_MOCK=1`: the platypus binary itself becomes a deterministic stdio language server.
 
 **Tech Stack:** Rust edition 2024; new deps: `lsp-types`, `serde_json` (serde already present), plus existing ropey/crossterm/ratatui. No async runtime.
 
-**Spec:** `docs/superpowers/specs/2026-11-04-plat-lsp-core-design.md` (binding — read it with this plan)
+**Spec:** `docs/superpowers/specs/2026-11-04-platypus-lsp-core-design.md` (binding — read it with this plan)
 
 ## Global Constraints
 
@@ -47,11 +47,11 @@
 
 **Interfaces:** `Config.lsp: LspCfg` with `pub fn command_for(&self, lang: &str) -> Option<Vec<String>>`. Raw shape: `Option<BTreeMap<String, LspValue>>` where `LspValue` is untagged string→Command(String) | false→Disabled. Defaults table (spec): rust→`["rust-analyzer"]`, c→`["clangd"]`, toml→`["taplo","lsp","stdio"]`, markdown→`["marksman"]`, bash→`["bash-language-server","start"]`, json→`["vscode-json-language-server","--stdio"]`. Override string → whitespace-split argv; `false` → None; unknown lang key with no default → Command usable if configured (e.g. `[lsp] python = "pyright"`) — allowed, any key. Empty string command `""` → Disabled-equivalent (documented).
 
-**Steps:** failing tests: default table for all six langs; override splits `"taplo lsp stdio"`; `toml = false` → None; `""` → None; strict unknown *section* still errors (existing); `PLAT_CONFIG` file with `[lsp] rust = "my-ra --flag"` round-trips. RED → implement → full suite → commit `config: [lsp] server section with defaults + overrides`.
+**Steps:** failing tests: default table for all six langs; override splits `"taplo lsp stdio"`; `toml = false` → None; `""` → None; strict unknown *section* still errors (existing); `PLATYPUS_CONFIG` file with `[lsp] rust = "my-ra --flag"` round-trips. RED → implement → full suite → commit `config: [lsp] server section with defaults + overrides`.
 
-### Task 3: `LspHub` + reader threads + `PLAT_LSP_MOCK` server
+### Task 3: `LspHub` + reader threads + `PLATYPUS_LSP_MOCK` server
 
-**Files:** `src/lsp/mod.rs` (hub), `src/lsp/mock.rs`, `src/main.rs`/`src/lib.rs` (env switch: `if std::env::var("PLAT_LSP_MOCK").is_ok() { lsp::mock::serve(); exit(0); }` — pattern-match the existing `PLAT_PANIC` precedent), `tests/lsp_flow.rs` (new integration file). Tests: in-module (pure bits) + integration (real mock subprocess via `env!("CARGO_BIN_EXE_plat")`).
+**Files:** `src/lsp/mod.rs` (hub), `src/lsp/mock.rs`, `src/main.rs`/`src/lib.rs` (env switch: `if std::env::var("PLATYPUS_LSP_MOCK").is_ok() { lsp::mock::serve(); exit(0); }` — pattern-match the existing `PLATYPUS_PANIC` precedent), `tests/lsp_flow.rs` (new integration file). Tests: in-module (pure bits) + integration (real mock subprocess via `env!("CARGO_BIN_EXE_platypus")`).
 
 **Interfaces (pinned — Tasks 4–7 build on these):**
 ```rust
@@ -73,9 +73,9 @@ pub struct LspHub {
 - App gets `pub lsp: LspHub`; run loop + flow `press()` call a pump (Task 5 wires consumption; this task only drains-and-discards to prove plumbing).
 - Mock (`serve()`): reads framed requests; replies `initialize` (capabilities: full sync); `initialized` → sends `publishDiagnostics` for the opened doc (1 error line1 "mock error", 1 warning line2 "mock warning"); `textDocument/completion` → 3 items (plain `alpha_full`; snippet `beta_x(${1:arg})`; one with `textEdit` replacing chars -3..0 with `gamma_edit`); `textDocument/definition` → single Location (uri of request doc, range 0,0..0,0); unknown method → empty result. `didOpen`/`didChange` recorded (diagnostics re-pushed on didOpen only).
 - Unit tests (hub pure logic): id counter increments; requests before Ready queue then flush (drive with a fake: spawn `/bin/cat` as "server" — echoes framed bytes back: write a message, cat echoes it, reader parses it → Response event with same id; poisoning on cat exit → Died).
-- Integration tests (real mock): `tests/lsp_flow.rs` — spawn plat binary w/ PLAT_LSP_MOCK=1 as server via hub (`cfg override "rust" -> command for current plat bin + env`? hub spawns with env var: `ensure` takes cfg argv; test passes `[env!("CARGO_BIN_EXE_plat")]` and sets PLAT_LSP_MOCK via hub? **pin**: `Server` spawns with env var `PLAT_LSP_MOCK=1` set ONLY when argv[0] == current_exe? NO — cleanest: test config `[lsp] rust = "<path-to-plat-bin>"` and the hub sets the env when spawning? pin the real pin: hub never invents env; instead the mock binary mode is selected by argv[0] name — `ensure` argv may be `["sh","-c","PLAT_LSP_MOCK=1 <bin>"]`. Tests use that form. Document in report.
+- Integration tests (real mock): `tests/lsp_flow.rs` — spawn platypus binary w/ PLATYPUS_LSP_MOCK=1 as server via hub (`cfg override "rust" -> command for current platypus bin + env`? hub spawns with env var: `ensure` takes cfg argv; test passes `[env!("CARGO_BIN_EXE_platypus")]` and sets PLATYPUS_LSP_MOCK via hub? **pin**: `Server` spawns with env var `PLATYPUS_LSP_MOCK=1` set ONLY when argv[0] == current_exe? NO — cleanest: test config `[lsp] rust = "<path-to-platypus-bin>"` and the hub sets the env when spawning? pin the real pin: hub never invents env; instead the mock binary mode is selected by argv[0] name — `ensure` argv may be `["sh","-c","PLATYPUS_LSP_MOCK=1 <bin>"]`. Tests use that form. Document in report.
 
-**Steps:** TDD: integration test "ensure(mock) → Ready → didOpen notify → Diagnostics event arrives with 2 diags" (drain loop w/ 200ms timeout); then kill mid-request test (request completion, drop child, expect Died, hub still usable, **and the main-thread call `request()` returned instantly** — assert elapsed < 50ms). RED → implement → full suite → commit `lsp: hub with per-server reader threads + PLAT_LSP_MOCK dev server`.
+**Steps:** TDD: integration test "ensure(mock) → Ready → didOpen notify → Diagnostics event arrives with 2 diags" (drain loop w/ 200ms timeout); then kill mid-request test (request completion, drop child, expect Died, hub still usable, **and the main-thread call `request()` returned instantly** — assert elapsed < 50ms). RED → implement → full suite → commit `lsp: hub with per-server reader threads + PLATYPUS_LSP_MOCK dev server`.
 
 ### Task 4: attach, document sync, UTF-16 math
 
@@ -139,7 +139,7 @@ pub struct LspHub {
 1. Benches (release, ignored): keystroke dispatch on 100k-line attached buffer vs baseline helper (measure `handle_command(InsertChar)` loop w/ and w/o hub events pending — report both, gate ≤ +10%); 100k-line full text framed write (single `write_message`, mock stdin sink) expect <10ms; `lsp_pump` with 1000 queued diagnostic events ≤1ms. Run `cargo test --release -- --ignored lsp`, record REAL numbers (honest reporting like syntax feature).
 2. README: "Language servers" feature section (config table incl. defaults, keys table addition, mock note for tests, phase-2 list) + "Acceptance (LSP core)": counts, Review Focus behaviors → named tests, perf numbers, binary size.
 3. PLAN.md #5: mark phase-1 shipped with the phase-2 remainder named explicitly.
-4. pty smoke `/tmp/opencode/lsp_smoke.py` (reuse tabs_smoke skeleton): temp dir with a `.rs` file + temp config `[lsp] rust = "sh -c 'PLAT_LSP_MOCK=1 <platbin>'"`; assert status shows diagnostics count (`1E 1W`), cursor-on-line shows `mock error`, Ctrl-] moves cursor (screen row check), Ctrl-Q exit 0, no panicked.
+4. pty smoke `/tmp/opencode/lsp_smoke.py` (reuse tabs_smoke skeleton): temp dir with a `.rs` file + temp config `[lsp] rust = "sh -c 'PLATYPUS_LSP_MOCK=1 <platbin>'"`; assert status shows diagnostics count (`1E 1W`), cursor-on-line shows `mock error`, Ctrl-] moves cursor (screen row check), Ctrl-Q exit 0, no panicked.
 5. Final suites; commit `docs+benches: LSP core acceptance`.
 
 ---
@@ -148,5 +148,5 @@ pub struct LspHub {
 
 - Spec coverage: transport T1; config T2; lifecycle/threads/mock T3; sync+utf16 T4; diagnostics UX T5; completion T6; goto-def T7; gates/docs/smoke T8. Error handling spread T3 (died/respawn/poison) + T5 (notes) — spec's "never fail editing" tested in T3 kill-mid-flight + T5 zero-footprint.
 - Review Focus → tests: 1 → T3 (instant return, Died); 2 → T1 (byte-at-a-time, poisoning); 3 → T4 (utf16 table) + T6 (textEdit on emoji line); 4 → T6 (generation drop) + T7 (intentional apply); 5 → T5 (byte-identical gutter baselines) + T2 (false→None).
-- Pinned cross-task names: `LspEvent::{Ready,Response,Diagnostics,Died}`, `LspHub::{ensure,request,notify,take_events,shutdown_all}`, `Document::edit_gen`, `Document::lsp_diags`, `App::{lsp, lsp_attach, lsp_sync_pass, lsp_sync_now, lsp_pump}`, `CompMenu`/`CompItem`, `Command::{Completion,GotoDef,JumpBack,PrevDiagnostic,NextDiagnostic}`, `strip_snippet`, `char_col_to_utf16`/`utf16_col_to_char`, mock env `PLAT_LSP_MOCK` (spawned via `sh -c` argv in tests — hub sets no env).
+- Pinned cross-task names: `LspEvent::{Ready,Response,Diagnostics,Died}`, `LspHub::{ensure,request,notify,take_events,shutdown_all}`, `Document::edit_gen`, `Document::lsp_diags`, `App::{lsp, lsp_attach, lsp_sync_pass, lsp_sync_now, lsp_pump}`, `CompMenu`/`CompItem`, `Command::{Completion,GotoDef,JumpBack,PrevDiagnostic,NextDiagnostic}`, `strip_snippet`, `char_col_to_utf16`/`utf16_col_to_char`, mock env `PLATYPUS_LSP_MOCK` (spawned via `sh -c` argv in tests — hub sets no env).
 - Sleep policy: only ONE test sleeps (300 ms debounce integration); everything else event-driven.

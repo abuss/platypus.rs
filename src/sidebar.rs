@@ -1027,7 +1027,7 @@ mod tests {
     fn root_dot_row_leads_the_tree_when_paths_are_absolute() {
         // production trees carry absolute paths; the ".." row must be the
         // first visible row so Enter on it re-roots one level up.
-        let root = std::env::temp_dir().join(format!("plat-rootdot-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("platypus-rootdot-{}", std::process::id()));
         let items = vec![TreeItem {
             path: root.join("a.rs"),
             is_dir: false,

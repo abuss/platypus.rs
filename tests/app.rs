@@ -3,7 +3,7 @@
 
 #[test]
 fn test_file_symbols_sidebar_mode_exists() {
-    use plat::sidebar::SidebarMode;
+    use platypus::sidebar::SidebarMode;
     
     // Just verify the variant exists
     let _mode = SidebarMode::FileSymbols;
@@ -11,7 +11,7 @@ fn test_file_symbols_sidebar_mode_exists() {
 
 #[test]
 fn test_file_symbol_state_new() {
-    use plat::sidebar::FileSymbolState;
+    use platypus::sidebar::FileSymbolState;
     
     let state = FileSymbolState::new();
     assert_eq!(state.symbols.len(), 0);
@@ -23,7 +23,7 @@ fn test_file_symbol_state_new() {
 
 #[test]
 fn test_file_symbol_state_selected_symbol_none() {
-    use plat::sidebar::FileSymbolState;
+    use platypus::sidebar::FileSymbolState;
     
     let state = FileSymbolState::new();
     assert_eq!(state.selected_symbol(), None);
@@ -31,8 +31,8 @@ fn test_file_symbol_state_selected_symbol_none() {
 
 #[test]
 fn test_file_symbol_state_selected_symbol_some() {
-    use plat::sidebar::FileSymbolState;
-    use plat::symbols::LspSymbol;
+    use platypus::sidebar::FileSymbolState;
+    use platypus::symbols::LspSymbol;
     
     let mut state = FileSymbolState::new();
     let symbol = LspSymbol {

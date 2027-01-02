@@ -1,24 +1,24 @@
-# plat — User Reference
+# platypus — User Reference
 
-The complete reference for **plat** (the platypus TUI editor): key bindings,
+The complete reference for **platypus** (the platypus TUI editor): key bindings,
 commands, and every configuration option. This file is the canonical user
 documentation; it is written against the code (`src/keymap.rs`, `src/app.rs`,
 `src/config.rs`, `src/theme.rs`) — if the README and this file disagree, this
 file wins.
 
-Table of contents: [Starting plat](#starting-plat) ·
+Table of contents: [Starting platypus](#starting-platypus) ·
 [Modes](#modes) · [Keys](#keys) · [Commands](#commands) ·
 [Remapping keys](#remapping-keys-keys) · [Configuration](#configuration) ·
 [Themes](#themes) · [Feature notes](#feature-notes)
 
 ---
 
-## Starting plat
+## Starting platypus
 
 ```sh
-plat [files...]          # open files (nonexistent paths open empty buffers)
-plat <dir>               # open and browse a directory (tree sidebar at that root)
-plat                     # no args: recent-files picker if history exists, else empty buffer
+platypus [files...]          # open files (nonexistent paths open empty buffers)
+platypus <dir>               # open and browse a directory (tree sidebar at that root)
+platypus                     # no args: recent-files picker if history exists, else empty buffer
 ```
 
 - **Bracketed paste** inserts text verbatim (newlines/tabs intact) as one undo step.
@@ -32,11 +32,11 @@ plat                     # no args: recent-files picker if history exists, else 
 
 | Var | Effect |
 |---|---|
-| `PLAT_CONFIG=/path/config.toml` | Config file location override. If set and the file is missing, plat exits 1 with an error — never silently defaults. |
+| `PLATYPUS_CONFIG=/path/config.toml` | Config file location override. If set and the file is missing, platypus exits 1 with an error — never silently defaults. |
 | `XDG_CONFIG_HOME` | Config dir base: `$XDG_CONFIG_HOME/platypus/config.toml` (default `~/.config/platypus/config.toml`). Theme files live in `themes/` next to it. |
 | `XDG_DATA_HOME` | Recent-files store: `$XDG_DATA_HOME/platypus/recent.json` (default `~/.local/share/...`). |
 | `COLORTERM=truecolor` | Read: 24-bit hex theme colors are used when present. |
-| `PLAT_PANIC=1` | Dev switch: panic right after terminal init (verifies terminal restore). |
+| `PLATYPUS_PANIC=1` | Dev switch: panic right after terminal init (verifies terminal restore). |
 | `TERM` / kitty protocol | See [kitty-protocol notes](#kitty-protocol-vs-legacy-terminals). |
 
 ---
@@ -72,7 +72,7 @@ plat                     # no args: recent-files picker if history exists, else 
 | `Ctrl-P` | fuzzy file picker (whole-tree lookup) |
 | `Ctrl-B` | tree sidebar (toggle; browse lazily) |
 | `Ctrl-T` | command palette |
-| `Ctrl-O` | suspend plat to the shell (`fg` to return) |
+| `Ctrl-O` | suspend platypus to the shell (`fg` to return) |
 | `Ctrl-G` then `d` / `o` / `g` | goto definition / jump back / open the lazygit overlay (two-step, works from any mode) |
 | `Ctrl-Space` (or `Ctrl-@`) | LSP completion menu |
 | `Ctrl-]` | LSP goto definition (kitty spelling; legacy terminals: `Ctrl-5` — both map from byte `0x1d`) |
@@ -189,7 +189,7 @@ lookup is the picker (`Ctrl-P`).
 | `Ctrl-G` / `Ctrl-C` / `Ctrl-Q` | cancel (never quit mid-prompt) |
 
 Find is a **regex** with live underline preview; a broken pattern keeps the
-last good matches and shows the error. With a replacement set, plat walks
+last good matches and shows the error. With a replacement set, platypus walks
 matches one at a time and names pattern → replacement, the match position,
 and progress in the echo line: `y` replace+next · `n` skip · `a` replace all
 (press twice: first shows the remaining-match count, second applies; any
@@ -241,11 +241,11 @@ never buffer navigation. `Ctrl-]` arrives as `Ctrl-5` on legacy terminals.
 Ctrl-^ byte)`) in the status bar to triage what your terminal actually
 sends.
 
-The first time plat sees each legacy spelling in a session, it also shows
+The first time platypus sees each legacy spelling in a session, it also shows
 a one-line status note explaining what the byte triggers and the fallback
 for the shadowed action:
 
-| You pressed | Legacy byte arrives as | plat runs | Fallback for what you meant |
+| You pressed | Legacy byte arrives as | platypus runs | Fallback for what you meant |
 |---|---|---|---|
 | `Ctrl-.` (code actions) | `Ctrl-6` (0x1e) | buffer end | `:codeaction` or the command palette (kitty-protocol terminals only) |
 | `Ctrl-\` (terminal toggle) | `Ctrl-4` (0x1c) | terminal pane toggle | — already works; note that `Ctrl-,` (buffer start) is unreachable via chord here, use `gg`/`Home` |
@@ -266,7 +266,7 @@ for the shadowed action:
 | `:w <path>` | save as (also `save_as` palette / prompt) |
 | `:e <path>` | open a file by name (nonexistent paths open empty buffers) |
 | `:cd` | print the current directory |
-| `:cd <dir>` | change plat's cwd **and re-root the tree sidebar** there (`~` expands; LSP servers keep their old root until files reload) |
+| `:cd <dir>` | change platypus's cwd **and re-root the tree sidebar** there (`~` expands; LSP servers keep their old root until files reload) |
 | `:term` | toggle the embedded terminal pane |
 | `:git` | open the lazygit overlay (needs `lazygit` on PATH) |
 | `:preview` | markdown preview (built-in) |
@@ -303,8 +303,8 @@ An unknown command prints `unknown command: <x>` in the echo line.
 | `help` | show context-sensitive keybindings | `?` |
 | `format_document` | format buffer via configured formatter or language server | — |
 | `recent_files` | open a recently opened file | — |
-| `check_for_updates` | check GitHub for a newer plat release | — |
-| `update_plat` | download, verify (sha256) and install the latest release | — |
+| `check_for_updates` | check GitHub for a newer platypus release | — |
+| `update_platypus` | download, verify (sha256) and install the latest release | — |
 | `code_action` | apply a code action from the language server | `C-.` |
 | `diagnostics` | list LSP diagnostics for the current buffer | — |
 | `toggle_terminal` | show/hide terminal pane | `C-\` |
@@ -340,7 +340,7 @@ with the install command for built-in defaults.
 - **Spec format:** `[C-][A-][S-]<key>` — `<key>` is a single character or a
   named token: `Space Enter Tab Esc Backspace Delete Up Down Left Right Home
   End PageUp PageDown` (case-insensitive token).
-- For `[S-]`, plat canonicalizes to the physical unshifted base key: `S-9`,
+- For `[S-]`, platypus canonicalizes to the physical unshifted base key: `S-9`,
   `S-(`, and terminal reports of `9+SHIFT` or `(+SHIFT` match the same binding.
   Terminals that report the base glyph still insert/type the US-QWERTY shifted
   glyph (`Shift+9` inserts `(`, `Shift+a` inserts `A`).
@@ -355,7 +355,7 @@ with the install command for built-in defaults.
   new_buffer close_buffer next_buffer prev_buffer open_sidebar_tree
   open_sidebar_picker global_search markdown_preview format_document
   recent_files code_action diagnostics resize_sidebar.grow resize_sidebar.shrink
-  check_for_updates update_plat
+  check_for_updates update_platypus
   toggle_terminal lazygit resize_terminal.grow resize_terminal.shrink indent
   insert_newline backspace delete enter_action_mode enter_edit_mode
   prev_diagnostic next_diagnostic completion goto_def jump_back`
@@ -373,7 +373,7 @@ with the install command for built-in defaults.
 ## Configuration
 
 File: `$XDG_CONFIG_HOME/platypus/config.toml` (default
-`~/.config/platypus/config.toml`; `PLAT_CONFIG` overrides, and a missing
+`~/.config/platypus/config.toml`; `PLATYPUS_CONFIG` overrides, and a missing
 override file is an error). All sections and keys are optional — anything
 absent keeps its default. A typo'd key is reported by name with a suggestion
 and line number at startup; cosmetic numbers are clamped silently; a broken
@@ -414,7 +414,7 @@ Scans also honor the root's `.gitignore` and always skip the defaults:
 
 | Key | Type / default | Meaning |
 |---|---|---|
-| `check` | bool / `false` | opt-in phone-home: once per session at startup, query GitHub releases and toast when a newer `plat` exists. Never contacts the network unless this is on; `:check_for_updates` and `:update_plat` work regardless (`#107`) |
+| `check` | bool / `false` | opt-in phone-home: once per session at startup, query GitHub releases and toast when a newer `platypus` exists. Never contacts the network unless this is on; `:check_for_updates` and `:update_platypus` work regardless (`#107`) |
 
 ### `[lsp]` — language servers
 
@@ -618,7 +618,7 @@ spawned, full-text sync.
 
 ### Markdown preview (`:preview`)
 
-Renders the active `.md` buffer with plat's built-in markdown renderer
+Renders the active `.md` buffer with platypus's built-in markdown renderer
 (pulldown-cmark, no external binary) into a preview buffer; headings,
 emphasis, lists, code, quotes, tables — styled with buffer spans.
 Re-previewing the same file replaces its preview instead of stacking.
@@ -627,7 +627,7 @@ Re-previewing the same file replaces its preview instead of stacking.
 
 Every opened path is recorded (canonical, newest-first, cap 25) in
 `$XDG_DATA_HOME/platypus/recent.json`; `:recent` / palette opens the picker;
-launching plat with no arguments opens it when history exists.
+launching platypus with no arguments opens it when history exists.
 
 ### Mouse
 
@@ -671,7 +671,7 @@ status error, no pane. Remappable/unbindable via `[keys]` name `lazygit`.
 
 ### Suspend
 
-`Ctrl-O` (or legacy action-mode `!`) stops plat, hands the real terminal to
+`Ctrl-O` (or legacy action-mode `!`) stops platypus, hands the real terminal to
 your shell; `fg` resumes (re-enters alt-screen, repaints, re-announces the
 kitty keyboard flags).
 

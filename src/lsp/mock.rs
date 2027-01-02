@@ -2,7 +2,7 @@ use crate::lsp::transport::{Frmr, write_message};
 use serde_json::{Value, json};
 use std::io::{BufReader, stdin, stdout};
 
-/// Deterministic mock LSP server. Run via `PLAT_LSP_MOCK=1 plat`.
+/// Deterministic mock LSP server. Run via `PLATYPUS_LSP_MOCK=1 platypus`.
 /// No threads, no sleeps. Serves requests synchronously in a loop.
 pub fn serve() {
     let stdin = stdin();
@@ -31,7 +31,7 @@ pub fn serve() {
                         "documentFormattingProvider": true,
                         "codeActionProvider": true
                     },
-                    "serverInfo": { "name": "plat-mock", "version": "0.1" }
+                    "serverInfo": { "name": "platypus-mock", "version": "0.1" }
                 });
                 send_response(&mut writer, &id.unwrap(), result);
             }
@@ -206,7 +206,7 @@ pub fn serve() {
                     .unwrap_or("")
                     .to_string();
                 // Echo the diagnostics context count into the title: tests assert
-                // the count matches the diagnostics plat pushed, proving the
+                // the count matches the diagnostics platypus pushed, proving the
                 // context round-trips. No context diagnostics → no actions.
                 let n = msg["params"]["context"]["diagnostics"]
                     .as_array()
@@ -232,7 +232,7 @@ pub fn serve() {
                             }
                         },
                         {
-                            // command-only action: no edit → plat must report
+                            // command-only action: no edit → platypus must report
                             // it as unsupported rather than silently doing nothing
                             "title": "mock: run a command",
                             "kind": "source",

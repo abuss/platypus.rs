@@ -1,6 +1,6 @@
 # GitHub Actions: Release Binaries
 
-This GitHub Actions workflow automatically builds and releases cross-platform binaries for plat when you push a git tag.
+This GitHub Actions workflow automatically builds and releases cross-platform binaries for platypus when you push a git tag.
 
 ## Quick Start
 
@@ -40,16 +40,16 @@ git push origin v0.2.0
 ### 4. Download Binaries
 After the workflow completes:
 - Go to Releases → latest version
-- Download `plat-linux-x86_64`, `plat-macos-x86_64`, or `plat-macos-aarch64`
+- Download `platypus-linux-x86_64`, `platypus-macos-x86_64`, or `platypus-macos-aarch64`
 - Verify checksums against `SHA256SUMS` file
 
 ## What's Included
 
 | File | Platform | Arch |
 |------|----------|------|
-| `plat-linux-x86_64` | Linux | x86_64 (Intel/AMD) |
-| `plat-macos-x86_64` | macOS | x86_64 (Intel) |
-| `plat-macos-aarch64` | macOS | aarch64 (M1/M2/M3) |
+| `platypus-linux-x86_64` | Linux | x86_64 (Intel/AMD) |
+| `platypus-macos-x86_64` | macOS | x86_64 (Intel) |
+| `platypus-macos-aarch64` | macOS | aarch64 (M1/M2/M3) |
 | `SHA256SUMS` | All | Checksum verification |
 
 ## Features
@@ -102,9 +102,9 @@ You can also trigger the workflow manually without pushing a tag:
 
 **Binary won't run on my Mac?**
 - Make sure you're on the matching architecture:
-  - `uname -m` → `x86_64` → use `plat-macos-x86_64`
-  - `uname -m` → `arm64` → use `plat-macos-aarch64`
-- Mark the binary as executable: `chmod +x plat-macos-*`
+  - `uname -m` → `x86_64` → use `platypus-macos-x86_64`
+  - `uname -m` → `arm64` → use `platypus-macos-aarch64`
+- Mark the binary as executable: `chmod +x platypus-macos-*`
 
 **Checksums don't match?**
 - Re-download (partial transfers can corrupt files)

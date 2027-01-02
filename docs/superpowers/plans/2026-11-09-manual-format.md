@@ -101,11 +101,11 @@
 - Create: `/tmp/opencode/manual_format_smoke.py`
 - Modify: `README.md` ("Format on save" section → note manual trigger; palette table entry `format_document`; acceptance bullets), `PLAN.md` (work order #18)
 
-- [ ] **Step 1:** Smoke modeled on `format_save_smoke.py` but config `[lsp] rust = "<wrapper>"` ONLY (no `format_on_save`): (1) plat opens x.rs (`fn main() {}`); (2) send Esc (separate write), then `:format\r` (separate write — ESC+`:` burst decodes as Alt-`:`, known PTY fact); (3) `// fmt` appears in the SCREEN (plain()) within 5 s, (4) file on disk DOES NOT contain `// fmt` after a further 1.5 s, (5) status shows `formatted`, (6) C-q exits 0, no panic. ×3 stable.
+- [ ] **Step 1:** Smoke modeled on `format_save_smoke.py` but config `[lsp] rust = "<wrapper>"` ONLY (no `format_on_save`): (1) platypus opens x.rs (`fn main() {}`); (2) send Esc (separate write), then `:format\r` (separate write — ESC+`:` burst decodes as Alt-`:`, known PTY fact); (3) `// fmt` appears in the SCREEN (plain()) within 5 s, (4) file on disk DOES NOT contain `// fmt` after a further 1.5 s, (5) status shows `formatted`, (6) C-q exits 0, no panic. ×3 stable.
 - [ ] **Step 2:** README: add `:format` / `format_document` to the format section + acceptance checkboxes (buffer-only, dirty, one undo); PLAN.md work order 18 entry.
 - [ ] **Step 3:** Full gate: `cargo build --release 2>&1 | grep -c "^warning"` → 0; `cargo test` green; binary < 50 MB; smoke ×3.
 - [ ] **Step 4:** Commit `docs: manual format`; push branch, `gh pr create` against main.
 
 ## Install (after merge, per repo convention)
 
-`cp target/release/plat ~/.local/bin/plat.new && mv -f ~/.local/bin/plat.new ~/.local/bin/plat` — user must fully restart plat.
+`cp target/release/platypus ~/.local/bin/platypus.new && mv -f ~/.local/bin/platypus.new ~/.local/bin/platypus` — user must fully restart platypus.

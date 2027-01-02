@@ -918,7 +918,7 @@ mod tests {
 
     /// Raw tree-sitter incremental parse, NO SyntaxState, 20-iteration loop.
     /// Documents the unwindowed library baseline: ~50 ms/iter stable on 100k-line Rust.
-    /// plat uses windowed parse (view ± PARSE_MARGIN_LINES) which makes this irrelevant
+    /// platypus uses windowed parse (view ± PARSE_MARGIN_LINES) which makes this irrelevant
     /// for normal edits; this bench is kept as a data point for the library itself.
     #[test]
     #[ignore]

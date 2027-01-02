@@ -1535,7 +1535,7 @@ pub fn draw(f: &mut Frame, app: &App) {
         right_ext.push_str("  ");
         right_ext.push_str(lang);
     }
-    // file-format indicator: line ending + encoding (plat only reads UTF-8)
+    // file-format indicator: line ending + encoding (platypus only reads UTF-8)
     right_ext.push_str(
         if app.doc().line_ending == crate::document::LineEnding::CRLF {
             "  CRLF utf-8"
@@ -2753,7 +2753,7 @@ mod tests {
         // --- tab row labels: Style::default() (dark has no tab styling) ---
         {
             let dir = std::env::temp_dir()
-                .join(format!("plat-dark-tabs-{:?}", std::thread::current().id()));
+                .join(format!("platypus-dark-tabs-{:?}", std::thread::current().id()));
             std::fs::create_dir_all(&dir).unwrap();
             let a = dir.join("x.rs");
             let b = dir.join("y.rs");
@@ -2798,7 +2798,7 @@ mod tests {
     fn narrow_terminal_no_panic() {
         // Terminal narrower than the two tab labels: must not panic, must not index out of bounds
         let dir =
-            std::env::temp_dir().join(format!("plat-narrow-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-narrow-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("longname_a.rs");
         let b = dir.join("longname_b.rs");
@@ -3419,7 +3419,7 @@ mod tests {
     fn tab_active_styled() {
         // Two docs, light theme → active label cell has BOLD, inactive does not
         let dir =
-            std::env::temp_dir().join(format!("plat-tab-style-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-tab-style-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("aa.rs");
         let b = dir.join("bb.rs");
@@ -3474,7 +3474,7 @@ mod tests {
         // defense in depth: even if a caller leaves the cursor past the end,
         // the status bar must clamp instead of panicking the frame
         let dir =
-            std::env::temp_dir().join(format!("plat-t3r-oob-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-t3r-oob-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("tiny.txt");
         std::fs::write(&p, "z\n").unwrap();
@@ -3490,7 +3490,7 @@ mod tests {
 
     #[test]
     fn renders_visible_lines_and_status_bar() {
-        let dir = std::env::temp_dir().join(format!("plat-t3r-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("platypus-t3r-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("file.txt");
         std::fs::write(&p, "alpha\nbeta\ngamma\n").unwrap();
@@ -3513,7 +3513,7 @@ mod tests {
     fn find_prompt_underlines_live_matches() {
         use crate::prompt::{Prompt, PromptKind};
         use ratatui::style::Modifier;
-        let dir = std::env::temp_dir().join(format!("plat-t8f-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("platypus-t8f-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("find.txt");
         std::fs::write(&p, "hello ell\n").unwrap();
@@ -3609,7 +3609,7 @@ mod tests {
     fn selection_painted_with_blue_bg() {
         use crate::document::Selection;
         use ratatui::style::Color;
-        let dir = std::env::temp_dir().join(format!("plat-t5s-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("platypus-t5s-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("sel.txt");
         std::fs::write(&p, "hello\n").unwrap();
@@ -3636,7 +3636,7 @@ mod tests {
 
     #[test]
     fn line_numbers_gutter_renders_when_enabled() {
-        let dir = std::env::temp_dir().join(format!("plat-tln-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("platypus-tln-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("lineno.txt");
         std::fs::write(&p, "line 1\nline 2\nline 3\n").unwrap();
@@ -3708,7 +3708,7 @@ mod tests {
     fn doc_app_named(filename: &str, text: &str) -> App {
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("plat-sbrender-{}-{n}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-sbrender-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join(filename);
         std::fs::write(&p, text).unwrap();
@@ -3860,7 +3860,7 @@ mod tests {
     fn sidebar_dirs_are_bold_and_root_dot_leads() {
         use ratatui::style::Modifier;
         let root =
-            std::env::temp_dir().join(format!("plat-sbrender-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-sbrender-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut app = doc_app("x\n");
         let items = vec![
@@ -3902,7 +3902,7 @@ mod tests {
     fn sidebar_file_rows_carry_kind_glyph_and_color() {
         use ratatui::style::Modifier;
         let root =
-            std::env::temp_dir().join(format!("plat-sbicon-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-sbicon-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut app = doc_app("x\n");
         let items = vec![
@@ -3975,7 +3975,7 @@ mod tests {
     #[test]
     fn sidebar_icons_config_off_restores_plain_rows() {
         let root =
-            std::env::temp_dir().join(format!("plat-sbicon-off-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-sbicon-off-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut app = doc_app("x\n");
         app.config.sidebar.icons = false;
@@ -4350,7 +4350,7 @@ mod tests {
 
     #[test]
     fn tab_row_lists_buffers_and_shifts_editor_down() {
-        let dir = std::env::temp_dir().join(format!("plat-tabs-{:?}", std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("platypus-tabs-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.rs");
         let b = dir.join("b.rs");
@@ -4385,7 +4385,7 @@ mod tests {
     #[test]
     fn tab_row_windows_active_into_view_when_overflowing() {
         let dir =
-            std::env::temp_dir().join(format!("plat-tabswide-{:?}", std::thread::current().id()));
+            std::env::temp_dir().join(format!("platypus-tabswide-{:?}", std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         let paths: Vec<_> = (0..8)
             .map(|i| {
@@ -4642,7 +4642,7 @@ mod tests {
         use crate::syntax::SyntaxState;
         let src = "fn alpha() {\n    let a = 1;\n}\n\nfn beta() {\n    let b = 2;\n}\n";
         let thread_id = std::thread::current().id();
-        let dir = std::env::temp_dir().join(format!("plat-bcr-{:?}", thread_id));
+        let dir = std::env::temp_dir().join(format!("platypus-bcr-{:?}", thread_id));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let p = dir.join("sub/x.rs");
         std::fs::write(&p, src).unwrap();

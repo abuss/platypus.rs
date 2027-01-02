@@ -8,11 +8,11 @@
 
 **Tech Stack:** Rust (stable), ratatui, crossterm, ropey, **portable-pty** (PTY spawning), **vt100** (VT100 emulation), tokio or std threads for I/O pump.
 
-**Spec:** `docs/superpowers/specs/2026-11-06-plat-embedded-terminal-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-06-platypus-embedded-terminal-design.md`
 
 ## Global Constraints
 
-- Single pane per plat instance only; no split layout
+- Single pane per platypus instance only; no split layout
 - Scrollback capped at 2000 lines; oldest lines evict on overflow
 - Default height 10 rows, clamp to `3..=(screen_rows-2)/2`
 - No themes / color customization for pane content (Phase 2+)
@@ -713,7 +713,7 @@ git commit -m "feat(app): terminal field, ToggleTerminal and ResizeTerminal comm
 ```rust
 #[test]
 fn flow_terminal_pane_owns_printable_keys() {
-    // Start plat, open terminal, type 'echo hello\n', verify output visible
+    // Start platypus, open terminal, type 'echo hello\n', verify output visible
     // (uses pty smoke setup; see end-to-end smoke section below)
 }
 ```
@@ -1002,7 +1002,7 @@ In tests/flow.rs, add:
 #[test]
 #[ignore]  // Requires pty; run with --ignored
 fn flow_terminal_echo_hello() {
-    // Flow: spawn plat, wait for ready, type Ctrl-\, wait, type "echo hello\n", capture output
+    // Flow: spawn platypus, wait for ready, type Ctrl-\, wait, type "echo hello\n", capture output
     // (uses pty framework like syntax_smoke.py, etc.)
 }
 ```
@@ -1012,7 +1012,7 @@ fn flow_terminal_echo_hello() {
 Create `/tmp/opencode/terminal_smoke.py` (like existing tests) that:
 
 ```python
-# Spawn plat, wait for TUI
+# Spawn platypus, wait for TUI
 # Send Ctrl-\ → terminal pane appears (check for shell prompt)
 # Send "echo hello\n" → capture output
 # Send "Ctrl-\" → pane hides (editor visible)
@@ -1049,10 +1049,10 @@ Insert after the "Mouse" section:
 ```markdown
 ## Embedded Terminal Pane
 
-**Ctrl-\** toggles a persistent interactive shell in a bottom pane. The shell runs in plat's cwd; `cd`, history, and tab completion survive toggling. Type while the pane is visible to send input to the shell; printable text, arrows, and function keys all route to the shell. Key exceptions (still global even when focused on terminal):
+**Ctrl-\** toggles a persistent interactive shell in a bottom pane. The shell runs in platypus's cwd; `cd`, history, and tab completion survive toggling. Type while the pane is visible to send input to the shell; printable text, arrows, and function keys all route to the shell. Key exceptions (still global even when focused on terminal):
 
 - **Ctrl-\** — toggle pane visibility
-- **Ctrl-Q** — quit plat
+- **Ctrl-Q** — quit platypus
 - **Ctrl-O** — suspend to shell
 - **Alt-Up / Alt-Down** — resize pane height (3 to half-screen)
 - **PgUp / PgDn** — scroll scrollback (2000 lines)
@@ -1071,7 +1071,7 @@ terminal_height = 10   # default 10 rows; clamps to 3..=(rows-2)/2
 
 ```bash
 cargo build --release
-ls -lh target/release/plat
+ls -lh target/release/platypus
 ```
 
 Verify binary size < 50 MB and zero warnings.
@@ -1079,7 +1079,7 @@ Verify binary size < 50 MB and zero warnings.
 - [ ] **Step 3: Install**
 
 ```bash
-cp target/release/plat ~/.local/bin/plat.new && mv -f ~/.local/bin/plat.new ~/.local/bin/plat
+cp target/release/platypus ~/.local/bin/platypus.new && mv -f ~/.local/bin/platypus.new ~/.local/bin/platypus
 ```
 
 - [ ] **Step 4: Update Acceptance section**
@@ -1091,7 +1091,7 @@ Add:
 
 - **XXX unit + YY flow** tests green (`cargo test`)
 - Behaviors:
-  - Terminal spawns in plat's cwd, persistent across hide/show
+  - Terminal spawns in platypus's cwd, persistent across hide/show
   - Ctrl-\ toggles visibility
   - Alt-Up/Down resize (clamped 3..=(rows-2)/2)
   - PgUp/PgDn scroll 2000-line scrollback

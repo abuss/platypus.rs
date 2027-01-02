@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** One TOML config file (`$XDG_CONFIG_HOME/platypus/config.toml`) covering editor options, sidebar options, and a key-remap overlay, retiring the `PLAT_LINENO`/`PLAT_KEYDEBUG` env switches and folding in the Phase 1 sidebar follow-ups.
+**Goal:** One TOML config file (`$XDG_CONFIG_HOME/platypus/config.toml`) covering editor options, sidebar options, and a key-remap overlay, retiring the `PLATYPUS_LINENO`/`PLATYPUS_KEYDEBUG` env switches and folding in the Phase 1 sidebar follow-ups.
 
 **Architecture:** Approach A — the compiled `keymap.rs` tables stay the source of truth; the config contributes a sparse `KeyMap` overlay consulted after pending-capture and before the default tables. A single `config.rs` module parses/validates everything at startup, before the terminal is initialized. Follow-up fixes (tree arrows, re-scan, symlinks, picker scoring, resize clamp) ride along in their own modules.
 
 **Tech Stack:** Rust (edition 2024), ratatui 0.30, crossterm 0.29, ropey 1.6; new deps: `toml`, `serde` (derive).
 
-**Spec:** `docs/superpowers/specs/2026-11-03-plat-config-keymaps-design.md` (read it alongside this plan)
+**Spec:** `docs/superpowers/specs/2026-11-03-platypus-config-keymaps-design.md` (read it alongside this plan)
 
 ## Global Constraints
 
@@ -16,7 +16,7 @@
 - All config errors are reported to **stderr before `crossterm::init`**, then exit 1; a missing config file means defaults silently.
 - `#[serde(deny_unknown_fields)]` on every config section.
 - Ranges clamp silently: `sidebar.width` 10–50, `editor.indent_width` 0–8. Type errors are hard errors.
-- `PLAT_LINENO` and `PLAT_KEYDEBUG` are deleted (code + README). `PLAT_PANIC` stays, documented as a test hook.
+- `PLATYPUS_LINENO` and `PLATYPUS_KEYDEBUG` are deleted (code + README). `PLATYPUS_PANIC` stays, documented as a test hook.
 - Prompt (`lookup_prompt`) and sidebar (`lookup_sidebar`) key tables never consult the overlay.
 - `App::new(paths)` must NOT read the config file (tests use defaults); `run()` uses `App::new_with_config`.
 - Test gates: `cargo test` green (baseline 138 unit + 8 flow at plan time), zero warnings from `cargo build`.
@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-1. **A typo'd config key** (`line_number = false`) → startup error naming the field and the right name, with the file path and line; plat must never start with half-loaded settings. (Task 1)
+1. **A typo'd config key** (`line_number = false`) → startup error naming the field and the right name, with the file path and line; platypus must never start with half-loaded settings. (Task 1)
 2. **The same binding spelled two ways** (`"N"` and `"S-n"`, or `"C-S-q"` and `"C-q"`) → duplicate-spec error, never last-wins. (Task 4)
 3. **A config binding on a structural ownership key** (`"Tab"`, `"Esc"` while a prompt or sidebar is open) → prompt/sidebar keep their own keys; only the main layer is overlayed. (Task 5)
 4. **A binding that would hijack a pending char capture** (`f` then a bound char) → the capture completes first, always. (Task 5)
@@ -46,11 +46,11 @@
   - `pub struct EditorCfg { pub line_numbers: bool, pub indent_width: u8, pub key_debug: bool }` (defaults true, 2, false)
   - `pub struct SidebarCfg { pub width: u16, pub ignore: Vec<String> }` (defaults 32, empty)
   - `impl Config { pub fn defaults() -> Config }`
-  - `pub fn config_path() -> PathBuf` — `$PLAT_CONFIG` if set, else `$XDG_CONFIG_HOME/platypus/config.toml`, else `~/.config/platypus/config.toml`
+  - `pub fn config_path() -> PathBuf` — `$PLATYPUS_CONFIG` if set, else `$XDG_CONFIG_HOME/platypus/config.toml`, else `~/.config/platypus/config.toml`
   - `pub fn load() -> Result<Config, ConfigError>` — missing file → `Config::defaults()`
   - `pub fn load_from(path: &Path) -> Result<Config, ConfigError>`
   - `pub fn from_str(text: &str) -> Result<Config, ConfigError>`
-  - `pub struct ConfigError` implementing `Display` as `plat: config error in <path>: line <n>: <message>` (line omitted when unknown)
+  - `pub struct ConfigError` implementing `Display` as `platypus: config error in <path>: line <n>: <message>` (line omitted when unknown)
 
 - [ ] **Step 1: Add dependencies**
 
@@ -122,8 +122,8 @@ fn unreadable_file_is_an_error_not_defaults() {
 
 #[test]
 fn plconfig_env_overrides_xdg_path() {
-    // set PLAT_CONFIG to a temp file, then load(); remember: env mutation is
-    // `unsafe` in edition 2024 and this test must be the only one touching PLAT_CONFIG
+    // set PLATYPUS_CONFIG to a temp file, then load(); remember: env mutation is
+    // `unsafe` in edition 2024 and this test must be the only one touching PLATYPUS_CONFIG
     ...
 }
 ```
@@ -137,7 +137,7 @@ fn plconfig_env_overrides_xdg_path() {
 - Convert `toml::de::Error` via `.line_col()` into `line`.
 - Unknown-field "did you mean": ~10-line Levenshtein (or `edit_distance <= 2`) over that section's known field names, appended as `, did you mean 'line_numbers'?`.
 - `load_from`: `fs::read_to_string` error → if `kind() == NotFound` return defaults, else `ConfigError` (Review Focus 5).
-- `config_path()`: `std::env::var("PLAT_CONFIG")` → `var("XDG_CONFIG_HOME")` → `home_dir()` fallbacks as spec'd.
+- `config_path()`: `std::env::var("PLATYPUS_CONFIG")` → `var("XDG_CONFIG_HOME")` → `home_dir()` fallbacks as spec'd.
 
 - [ ] **Step 5: Run `cargo test config::` — pass. Then `cargo test` — whole suite still green.**
 - [ ] **Step 6: Commit** `git add -A && git commit -m "config: TOML loader with strict sections, clamps, did-you-mean errors (spec task 1)"`
@@ -388,7 +388,7 @@ fn prompt_and_sidebar_ignore_the_overlay() {          // Review Focus 3
 }
 ```
 
-Also update the existing `lookup` test module call sites that go through `run()`-equivalent routing (they keep calling plain `lookup` — unchanged), and delete the `PLAT_LINENO`/`PLAT_KEYDEBUG` env reads from `App::new` (Review Focus line lands in README in Task 12).
+Also update the existing `lookup` test module call sites that go through `run()`-equivalent routing (they keep calling plain `lookup` — unchanged), and delete the `PLATYPUS_LINENO`/`PLATYPUS_KEYDEBUG` env reads from `App::new` (Review Focus line lands in README in Task 12).
 
 - [ ] **Step 2: Verify fail; Step 3: implement**
 
@@ -407,8 +407,8 @@ and route: `keymap::lookup_with(&app.config.keys, app.mode, app.pending, &key)`.
 - `App::new_with_config` seeds the fields listed above; `Indent` uses `self.config.editor.indent_width`.
 
 - [ ] **Step 4: `cargo test` green (138+8 baseline + new); `cargo build` warning-free.**
-- [ ] **Step 5: Manual check** — `PLAT_CONFIG=/nonexistent-dir/x ./target/debug/plat` must print the config error and exit 1 **with no alternate-screen artifacts** (`echo $?` = 1; terminal still sane).
-- [ ] **Step 6: Commit** `git commit -am "app+keymap: config overlay in the event loop, options seeded, PLAT_LINENO/PLAT_KEYDEBUG retired"`
+- [ ] **Step 5: Manual check** — `PLATYPUS_CONFIG=/nonexistent-dir/x ./target/debug/platypus` must print the config error and exit 1 **with no alternate-screen artifacts** (`echo $?` = 1; terminal still sane).
+- [ ] **Step 6: Commit** `git commit -am "app+keymap: config overlay in the event loop, options seeded, PLATYPUS_LINENO/PLATYPUS_KEYDEBUG retired"`
 
 ---
 
@@ -610,14 +610,14 @@ fn built_in_defaults_still_skipped_with_empty_extra() { /* node_modules absent *
 
 ### Task 12: End-to-end flow test, pty smoke, README, PLAN
 
-**Files:** Modify: `tests/flow.rs` (new chain test), `README.md` (config section: the example TOML, the full command-name list, `[editor] key_debug` as the chord-diagnostic, `PLAT_PANIC` documented as a test hook, `PLAT_LINENO`/`PLAT_KEYDEBUG` rows removed, `Ctrl-F`/`Ctrl-R`/arrow semantics updated), `PLAN.md` (work order #3 ✅ + acceptance).
+**Files:** Modify: `tests/flow.rs` (new chain test), `README.md` (config section: the example TOML, the full command-name list, `[editor] key_debug` as the chord-diagnostic, `PLATYPUS_PANIC` documented as a test hook, `PLATYPUS_LINENO`/`PLATYPUS_KEYDEBUG` rows removed, `Ctrl-F`/`Ctrl-R`/arrow semantics updated), `PLAN.md` (work order #3 ✅ + acceptance).
 
 - [ ] **Step 1: Write the decode-layer chain test** in `tests/flow.rs`
 
 ```rust
 #[test]
 fn config_remap_and_unbind_work_through_real_key_events() {
-    let cfg = plat::config::from_str("[keys]\n\"C-Space\" = \"select_line\"\n\"x\" = \"none\"").unwrap();
+    let cfg = platypus::config::from_str("[keys]\n\"C-Space\" = \"select_line\"\n\"x\" = \"none\"").unwrap();
     let mut app = App::new_with_config(vec![], cfg);
     type_text(&mut app, "hello");
     press(&mut app, KeyCode::Esc, KeyModifiers::NONE);          // ACTION
@@ -631,7 +631,7 @@ fn config_remap_and_unbind_work_through_real_key_events() {
 ```
 
 - [ ] **Step 2: Run `cargo test --test flow` — pass.**
-- [ ] **Step 3: pty smoke (release build)** — script at `/tmp/opencode/config_smoke.py` modeled on `repl_smoke.py`: a temp `PLAT_CONFIG` with `[keys]` remapping action-mode `x` → `begin_select_char`; open plat in a pty, Esc, press `x`, and assert the buffer got a char-selection (screenshot the status/grid), then Esc, Ctrl-Q quit, terminal restored. Record the run + the startup-error check (`PLAT_CONFIG=/nonexistent plat` exits 1 without touching the alternate screen) in README's new Acceptance (config) section: test counts (baseline 138+8 plus what the plan added), the 5 Review Focus behaviors each pinned by a named test, and `PLAT_CONFIG` smoke results.
+- [ ] **Step 3: pty smoke (release build)** — script at `/tmp/opencode/config_smoke.py` modeled on `repl_smoke.py`: a temp `PLATYPUS_CONFIG` with `[keys]` remapping action-mode `x` → `begin_select_char`; open platypus in a pty, Esc, press `x`, and assert the buffer got a char-selection (screenshot the status/grid), then Esc, Ctrl-Q quit, terminal restored. Record the run + the startup-error check (`PLATYPUS_CONFIG=/nonexistent platypus` exits 1 without touching the alternate screen) in README's new Acceptance (config) section: test counts (baseline 138+8 plus what the plan added), the 5 Review Focus behaviors each pinned by a named test, and `PLATYPUS_CONFIG` smoke results.
 - [ ] **Step 4: Update README + PLAN.md; `cargo test` one final time; commit** `git commit -am "docs+flow: config/keymaps acceptance, README rewrite of the config section; PLAN work order #3"`
 
 ---

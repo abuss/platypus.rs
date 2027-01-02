@@ -1,14 +1,14 @@
-# plat Phase 0 (MVP) Implementation Plan
+# platypus Phase 0 (MVP) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build `plat`, a ~3–5k-line single-crate Rust terminal editor where edit mode is home and Esc enters a slim selection-first action mode, per the spec.
+**Goal:** Build `platypus`, a ~3–5k-line single-crate Rust terminal editor where edit mode is home and Esc enters a slim selection-first action mode, per the spec.
 
 **Architecture:** Single crate, 8–9 focused modules (`app`, `document`, `undo`, `keymap`, `prompt`, `render`, `input`, `watch`, `main`). Immediate-mode rendering from ropey buffers; keymap is data (`key → Command`) looked up per mode; every tick is poll → decode → Command → mutate → redraw.
 
 **Tech Stack:** Rust (edition 2021, stable), ratatui + crossterm, ropey, `libc` (SIGTSTP only). std for everything else, including file watching (mtime polling).
 
-**Spec:** `docs/superpowers/specs/2026-11-01-plat-phase0-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-01-platypus-phase0-design.md`
 
 ## Global Constraints
 
@@ -43,7 +43,7 @@ Failure modes the spec implies but no task headline tests exercise — each pinn
 - Consumes: nothing.
 - Produces: `document::Document { rope: ropey::Rope, path: Option<PathBuf>, dirty: bool, line_ending: LineEnding }`; `enum LineEnding { LF, CRLF }`; `enum OpenError { Io(String), NotUtf8 }`; `Document::empty() -> Document`, `Document::open(path: &Path) -> Result<Document, OpenError>`, `Document::save(&mut self) -> Result<(), String>`, `Document::insert(&mut self, at: usize, text: &str)`, `Document::remove(&mut self, from: usize, len: usize)`, `Document::slice(&self, from: usize, len: usize) -> String`.
 
-- [ ] **Step 1:** `cargo init --name plat`; add deps `ratatui`, `crossterm`, `ropey` (latest stable); empty `src/main.rs`. Commit scaffold.
+- [ ] **Step 1:** `cargo init --name platypus`; add deps `ratatui`, `crossterm`, `ropey` (latest stable); empty `src/main.rs`. Commit scaffold.
 - [ ] **Step 2:** Write failing tests in `document.rs`: open valid file yields exact rope text; CRLF file → `line_ending == CRLF` and text normalized to `\n` in the rope, CRLF restored on save round-trip; `OpenError::NotUtf8` for a file containing `0xFF` bytes; save to a read-only path returns `Err` and leaves `dirty == true` (create temp file, `chmod 0o444`); `insert`/`remove` set `dirty` and `slice` returns the substring.
 - [ ] **Step 3:** Run `cargo test document` — verify failures above are compile/"not implemented" failures.
 - [ ] **Step 4:** Implement `document.rs` per Interfaces. `open`: read bytes, `String::from_utf8` → map err to `NotUtf8`, detect `\r\n` presence before normalizing to `\n`, build `Rope`. `save`: re-apply `line_ending`, write atomically-enough (`write` to the path), on error return message string. ropey insert/remove take byte offsets — remember offsets are **chars**; convert with `rope.byte_to_char`/`char_to_byte` internally so the public API stays char-based.
@@ -169,7 +169,7 @@ Failure modes the spec implies but no task headline tests exercise — each pinn
 - Review Focus 5 lands here.
 
 - [ ] **Step 1:** Failing test: a `resize(app, 1, 1)` fn (extract layout-recompute from draw into `render::apply_resize(app, size)`) clamps cursor into rope and scroll in-bounds — no panic at 1 col. **Step 2:** Fail → **Step 3:** Implement resize + suspend + hook.
-- [ ] **Step 4:** **Manual verification (Review Focus 5):** add `if env var PLAT_PANIC == "1" { panic!("injected") }` right after `ratatui::init()` in main (keep it, harmless dev switch — document in README step of Task 12); run `PLAT_PANIC=1 cargo run`; verify the panic message appears and the shell prompt returns with raw mode **off** (typing echoes normally, no control-char garbage). Record the check in the commit message.
+- [ ] **Step 4:** **Manual verification (Review Focus 5):** add `if env var PLATYPUS_PANIC == "1" { panic!("injected") }` right after `ratatui::init()` in main (keep it, harmless dev switch — document in README step of Task 12); run `PLATYPUS_PANIC=1 cargo run`; verify the panic message appears and the shell prompt returns with raw mode **off** (typing echoes normally, no control-char garbage). Record the check in the commit message.
 - [ ] **Step 5:** `cargo test`; commit.
 
 ### Task 12: Flow test, perf smoke, README + punch-list
@@ -179,7 +179,7 @@ Failure modes the spec implies but no task headline tests exercise — each pinn
 - [ ] **Step 1:** Write `tests/flow.rs`: build `App` on a temp file, feed the event **decode layer** directly (`lookup` + `handle_command` sequences — crossterm can't inject stdin; state-level flow test stands in for the spec's event-injection test, note the deviation in the test header comment): type "hello world", Esc, select word via `w`+Space logic — concretely: `Select` + motions to select "world", `Yank`, `Change` → Edit, type "!", Esc, `w w` past, `PasteAfter` — assert saved temp file bytes match the expected exact string including line ending.
 - [ ] **Step 2:** Run `cargo test` — passes or reveals a real bug (fix it, that's the point).
 - [ ] **Step 3:** Perf smoke (manual): `seq 1 100000 | sed 's/^/line /' > /tmp/big.txt` (or `yes | head -100000 | nl`), `cargo run --release -- /tmp/big.txt` → open + arrow-hold scrolling feels instant. Record result in README "acceptance" note.
-- [ ] **Step 4:** README.md: build/run, the three keymap tables verbatim from spec, `PLAT_PANIC=1` dev switch, and create `PUNCHLIST.md` (empty, header only) — the week-one keymap-irritation log from the spec's acceptance protocol.
+- [ ] **Step 4:** README.md: build/run, the three keymap tables verbatim from spec, `PLATYPUS_PANIC=1` dev switch, and create `PUNCHLIST.md` (empty, header only) — the week-one keymap-irritation log from the spec's acceptance protocol.
 - [ ] **Step 5:** `cargo test` all green; `cargo build --release`; final commit.
 
 ---

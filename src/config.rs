@@ -118,7 +118,7 @@ impl Default for SidebarCfg {
 #[derive(Clone, Debug)]
 pub struct UiCfg {
     /// Capture mouse events for clicks, wheel and border drags. When false
-    /// plat leaves mouse reporting off, so the terminal keeps native
+    /// platypus leaves mouse reporting off, so the terminal keeps native
     /// click-and-drag text selection.
     pub mouse: bool,
 }
@@ -262,7 +262,7 @@ pub struct ConfigError {
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "plat: config error")?;
+        write!(f, "platypus: config error")?;
         if let Some(file) = &self.file {
             write!(f, " in {}", file.display())?;
         }
@@ -529,8 +529,8 @@ pub fn load_from(path: &Path) -> Result<Config, ConfigError> {
 
 /// Get the configuration file path
 pub fn config_path() -> PathBuf {
-    // Try PLAT_CONFIG env first
-    if let Ok(path) = std::env::var("PLAT_CONFIG") {
+    // Try PLATYPUS_CONFIG env first
+    if let Ok(path) = std::env::var("PLATYPUS_CONFIG") {
         return PathBuf::from(path);
     }
 
@@ -551,8 +551,8 @@ pub fn config_path() -> PathBuf {
 /// Load configuration from the default path
 pub fn load() -> Result<Config, ConfigError> {
     let path = config_path();
-    // If PLAT_CONFIG is explicitly set, a missing file is an error (not silent defaults).
-    if std::env::var_os("PLAT_CONFIG").is_some() {
+    // If PLATYPUS_CONFIG is explicitly set, a missing file is an error (not silent defaults).
+    if std::env::var_os("PLATYPUS_CONFIG").is_some() {
         match fs::read_to_string(&path) {
             Ok(text) => from_str(&text).map_err(|mut e| {
                 e.file = Some(path.clone());
@@ -575,7 +575,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("plat-config-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("platypus-config-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir.join(name)
     }
@@ -718,14 +718,14 @@ ignore = ["dist", "*.min.js"]
         fs::write(&path, "[editor]\nline_numbers = false\n").unwrap();
 
         unsafe {
-            std::env::set_var("PLAT_CONFIG", &path);
+            std::env::set_var("PLATYPUS_CONFIG", &path);
         }
 
         let cfg = load().unwrap();
         assert!(!cfg.editor.line_numbers);
 
         unsafe {
-            std::env::remove_var("PLAT_CONFIG");
+            std::env::remove_var("PLATYPUS_CONFIG");
         }
 
         fs::remove_file(&path).ok();
