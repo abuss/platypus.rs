@@ -650,7 +650,7 @@ fn palette_row_line(
         return format!("{:<16}{:<28}{}", name, desc, hint);
     }
     let name_w = inner_w * 35 / 100;
-    let desc_w = inner_w * 45 / 100;
+    let desc_w = inner_w * 50 / 100;
     let hint_w = inner_w - name_w - desc_w;
     format!(
         "{}{}{}",
@@ -2936,7 +2936,7 @@ mod tests {
             .collect();
         assert!(row.starts_with("name"));
         assert!(row[16..].starts_with("description"), "{row:?}");
-        assert!(row[37..].starts_with("key"), "{row:?}");
+        assert!(row[40..].starts_with("key"), "{row:?}");
     }
 
     #[test]
