@@ -631,6 +631,35 @@ fn row_hint(it: &crate::app::PaletteRow, keys: &crate::keymap::KeyMap) -> String
     .unwrap_or_default()
 }
 
+fn fit_column(text: &str, width: usize) -> String {
+    let mut value: String = text.chars().take(width).collect();
+    value.extend(std::iter::repeat_n(' ', width.saturating_sub(value.chars().count())));
+    value
+}
+
+fn palette_row_line(
+    it: &crate::app::PaletteRow,
+    keys: &crate::keymap::KeyMap,
+    inner_w: usize,
+    kind: crate::app::PaletteKind,
+) -> String {
+    let hint = row_hint(it, keys);
+    if matches!(kind, crate::app::PaletteKind::Recent) {
+        let name: String = it.name.chars().take(40).collect();
+        let desc: String = it.desc.chars().take(28).collect();
+        return format!("{:<16}{:<28}{}", name, desc, hint);
+    }
+    let name_w = inner_w * 35 / 100;
+    let desc_w = inner_w * 45 / 100;
+    let hint_w = inner_w - name_w - desc_w;
+    format!(
+        "{}{}{}",
+        fit_column(&it.name, name_w),
+        fit_column(&it.desc, desc_w),
+        fit_column(&hint, hint_w)
+    )
+}
+
 pub(crate) fn popup_geom(
     area: ratatui::layout::Rect,
     app: &App,
@@ -656,7 +685,7 @@ pub(crate) fn popup_geom(
             .min(area.width);
         (w, (area.height.saturating_sub(h)) / 2)
     } else {
-        let w = ((area.width as u32 * 80 / 100) as u16)
+        let w = ((area.width as u32 * 50 / 100) as u16)
             .max(4)
             .min(area.width);
         // Top-center, with one row of breathing room when it fits.
@@ -680,16 +709,11 @@ fn render_palette(buf: &mut ratatui::buffer::Buffer, area: ratatui::layout::Rect
     let g = popup_geom(area, app, menu);
     let (pop_w, pop_h, x0, y0, show_n) = (g.w, g.h, g.x0, g.y0, g.show_n);
 
-    // Build row strings: name(16) + desc(28) + hint
+    let inner_w = (pop_w.saturating_sub(2)) as usize;
     let row_strings: Vec<String> = menu.rows[menu.top..]
         .iter()
         .take(show_n)
-        .map(|it| {
-            let name: String = it.name.chars().take(40).collect();
-            let desc: String = it.desc.chars().take(28).collect();
-            let hint = row_hint(it, &app.config.keys);
-            format!("{:<16}{:<28}{}", name, desc, hint)
-        })
+        .map(|it| palette_row_line(it, &app.config.keys, inner_w, menu.kind))
         .collect();
     let filter_line = palette_filter_line(menu);
 
@@ -2859,7 +2883,7 @@ mod tests {
         app.handle_command(crate::keymap::Command::Help);
         let menu = app.palette_menu.as_ref().unwrap();
         let g = popup_geom(ratatui::layout::Rect::new(0, 0, 80, 24), &app, menu);
-        assert_eq!((g.x0, g.y0, g.w), (8, 1, 64));
+        assert_eq!((g.x0, g.y0, g.w), (20, 1, 40));
         let buf = buffer_of(&app, 80, 24);
         let mut rendered = String::new();
         for y in 0..24u16 {
@@ -2884,9 +2908,35 @@ mod tests {
         app.handle_command(crate::keymap::Command::CommandPalette);
         let menu = app.palette_menu.as_ref().unwrap();
         let g = popup_geom(ratatui::layout::Rect::new(0, 0, 80, 24), &app, menu);
-        assert_eq!((g.x0, g.y0), (8, 1));
-        assert_eq!((g.w, g.h), (64, 19));
+        assert_eq!((g.x0, g.y0), (20, 1));
+        assert_eq!((g.w, g.h), (40, 19));
         assert_eq!(g.show_n, 16);
+    }
+
+    #[test]
+    fn palette_columns_follow_available_width() {
+        let mut app = App::new(vec![]);
+        app.palette_menu = Some(crate::app::PaletteMenu {
+            filter: String::new(),
+            sel: 0,
+            top: 0,
+            kind: crate::app::PaletteKind::Commands,
+            rows: vec![crate::app::PaletteRow {
+                name: "name".into(),
+                desc: "description".into(),
+                cmd: None,
+                path: None,
+                default_hint: Some("key"),
+            }],
+        });
+        let buf = buffer_of(&app, 100, 24);
+        let g = popup_geom(Rect::new(0, 0, 100, 24), &app, app.palette_menu.as_ref().unwrap());
+        let row: String = (g.x0 + 1..g.x0 + g.w - 1)
+            .map(|x| buf[(x, g.y0 + 2)].symbol().chars().next().unwrap_or(' '))
+            .collect();
+        assert!(row.starts_with("name"));
+        assert!(row[16..].starts_with("description"), "{row:?}");
+        assert!(row[37..].starts_with("key"), "{row:?}");
     }
 
     #[test]
