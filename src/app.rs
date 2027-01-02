@@ -297,7 +297,28 @@ pub struct PaletteRow {
     pub default_hint: Option<&'static str>,
 }
 
-pub(crate) const PALETTE_MAX_ROWS: usize = 10;
+pub(crate) const PALETTE_MAX_ROWS: usize = 16;
+const RECENT_PALETTE_MAX_ROWS: usize = 10;
+
+pub(crate) fn palette_window_rows(height: u16, kind: PaletteKind) -> usize {
+    let max = match kind {
+        PaletteKind::Recent => RECENT_PALETTE_MAX_ROWS,
+        PaletteKind::Commands | PaletteKind::Help(_) => PALETTE_MAX_ROWS,
+    };
+    max.min(height.saturating_sub(4) as usize)
+}
+
+pub(crate) fn keep_palette_selection_visible(menu: &mut PaletteMenu, height: u16) {
+    let n = palette_window_rows(height, menu.kind)
+        .min(menu.rows.len().max(1))
+        .max(1);
+    if menu.sel < menu.top {
+        menu.top = menu.sel;
+    }
+    if menu.sel >= menu.top + n {
+        menu.top = menu.sel + 1 - n;
+    }
+}
 
 /// Split layout minimums (#16): each pane keeps at least this many cells;
 /// Task 2's layout enforces them when placing the divider.
@@ -3377,14 +3398,7 @@ impl App {
             }
             _ => return, // swallow everything else
         }
-        // scroll keep-selection: window [top, top+PALETTE_MAX_ROWS)
-        let n = PALETTE_MAX_ROWS.min(m.rows.len().max(1));
-        if m.sel < m.top {
-            m.top = m.sel;
-        }
-        if m.sel >= m.top + n {
-            m.top = m.sel + 1 - n;
-        }
+        keep_palette_selection_visible(m, self.last_size.1);
     }
 
     /// Tab → sel+1, BackTab → sel-1, Enter → accept, Esc → close,
@@ -12006,6 +12020,22 @@ mod palette_tests {
             m.rows.len()
         );
         app.handle_palette_key(&key(KeyCode::Enter, KeyModifiers::NONE)); // must not panic
+    }
+
+    #[test]
+    fn palette_scroll_window_tracks_small_terminal_resize() {
+        let mut app = App::new(vec![]);
+        palette(&mut app);
+        for _ in 0..15 {
+            app.handle_palette_key(&key(KeyCode::Down, KeyModifiers::NONE));
+        }
+        crate::render::apply_resize(&mut app, (80, 5));
+        let m = app.palette_menu.as_ref().unwrap();
+        assert_eq!((m.sel, m.top), (15, 15));
+
+        app.handle_palette_key(&key(KeyCode::Down, KeyModifiers::NONE));
+        let m = app.palette_menu.as_ref().unwrap();
+        assert_eq!((m.sel, m.top), (16, 16));
     }
 
     #[test]
